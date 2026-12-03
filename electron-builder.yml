@@ -1,0 +1,34 @@
+appId: br.sdg.vertice
+productName: Vértice
+# ASCII file names for the executable and the installer (the accent stays in shortcuts and the uninstall list)
+executableName: Vertice
+artifactName: Vertice-Setup-${version}.${ext}
+directories:
+  buildResources: resources
+files:
+  - out/**
+  - package.json
+  # window icon (main imports it with ?asset)
+  - resources/icon.png
+win:
+  target: nsis
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Vértice
+  uninstallDisplayName: Vértice
+  createDesktopShortcut: true
+# no auto-update feed (offline app)
+publish: null
+# Electron fuses: the shipped executable cannot be turned into a plain Node.js runtime or debugged from outside,
+# and only loads the app from its own app.asar
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableCookieEncryption: true
+linux:
+  target: AppImage
+  category: Game
+  artifactName: Vertice-${version}.${ext}

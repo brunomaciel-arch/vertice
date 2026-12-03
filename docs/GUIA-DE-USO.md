@@ -1,0 +1,156 @@
+# Guia de uso do Vértice
+
+Tudo no Vértice parte das **entidades da Wiki**: fichas, tokens, pinos, eventos e árvores apenas apontam para elas.
+Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas estão em
+[`REGRAS-DE-PROPAGACAO.md`](REGRAS-DE-PROPAGACAO.md).
+
+## Atalhos gerais
+
+- `Ctrl+K`: busca global (entidades, apelidos, tags, diário, ideias e texto dentro das páginas)
+- `Ctrl+S`: grava agora tudo o que estiver pendente (o salvamento automático acontece em cerca de 1 s)
+- `@` no editor: menciona uma entidade
+- Botão direito em qualquer lista lateral (Wiki, Ideias, Diário, Fluxos e pastas, Genealogia, Cartografia, Fichas,
+  templates e Bestiário): Abrir, Renomear, Duplicar, Excluir e as ações próprias de cada item. O menu "⋯" mostra as
+  mesmas ações.
+- Itens excluídos vão para a lixeira do sistema (ou para `.trash/` dentro do mundo, se não houver lixeira).
+- O app não tem barra de menu: `Alt` fica livre para `Alt` + clique (ping na mesa) e `Alt+Tab`.
+
+## Wiki, Diário e Ideias
+
+- Menções ficam como `[@Nome](entity:<id>)` e callouts como `> [!warning]`, compatíveis com o Obsidian.
+- Imagens coladas ou arrastadas vão para `assets/` e são citadas por caminho relativo.
+- **Enquadramento de imagens**: avatar das entidades (menu da imagem na Wiki → "Ajustar enquadramento…"), capa do
+  mundo ("Editar detalhes" → "Ajustar enquadramento") e imagens do Fluxo (inspetor → "Ajustar enquadramento").
+  O ajuste vale em todo lugar onde a imagem aparece. A imagem original nunca é alterada: só o recorte fica salvo.
+
+## Fluxo de Campanha
+
+- Imagens coladas ou arrastadas no canvas vão para `assets/images/` e o fluxo guarda só o caminho.
+- O texto dos nós entra no índice de backlinks e na busca do Ctrl+K.
+
+### Atalhos do canvas
+
+- Duplo clique no fundo: nova cena
+- `Delete` / `Backspace`: exclui o que estiver selecionado
+- `Ctrl+Z` / `Ctrl+Shift+Z` (ou `Ctrl+Y`): desfazer / refazer
+- `Ctrl+V` com uma imagem copiada: vira um nó Imagem
+- `Shift` + clique: seleciona vários nós
+- `Esc`: fecha o painel de referência de uma entidade
+- Seta no cabeçalho do Teste (ou "Saídas Sucesso e Falha" no inspetor): põe as saídas para baixo ou para a direita; as conexões do teste se reajustam sozinhas
+- O Teste tem três pontos de entrada: em cima, à esquerda e no lado livre (direita quando as saídas estão embaixo, embaixo quando estão à direita). Ao virar as saídas, a conexão que estava no lado ocupado passa para o lado que ficou livre
+
+## Atlas do mundo: Grafo, Genealogia, Cartografia, Cronos e Calendário
+
+- **Genealogia**: os vínculos são as relações de família das próprias entidades ("pai de", "mãe de", "filho(a) de",
+  "cônjuge de", "irmão(ã) de", "aliado de"…). Arrastar de um cartão até outro grava a relação na ficha; remover um
+  vínculo na árvore apaga a relação. Por isso a mesma família aparece na Wiki, nos Backlinks e no Grafo.
+  "Organizar" monta as gerações sozinho, com casais lado a lado.
+- **Grafo**: cor = tipo da entidade (ou a cor dela), tamanho = número de conexões, linha cheia = relação (cor da
+  categoria), linha tracejada = menção `@`. "Pontas soltas" são entidades sem nenhuma relação nem menção; aparecem
+  com anel amarelo tracejado e na lista à direita.
+- **Cartografia**: imagens de até 150 MB. A régua e as rotas mostram distância real depois de "Escala" (trace uma
+  distância conhecida e informe quanto ela vale). Regiões mostram a área.
+- **Cronos ↔ Calendário**: o Cronos usa o calendário do mundo; eventos aparecem nos dias do Calendário, e a data atual
+  da campanha vira a linha "HOJE" no Cronos.
+- **Calendário**: o mês e o ano do topo são editáveis: escolha o mês na lista e digite o ano (ex.: 2097) para ir
+  direto a ele; `↑`/`↓` no campo do ano mudam de um em um.
+- Eventos, mapas e árvores entram nos Backlinks da entidade e na busca do `Ctrl+K`.
+
+### Atalhos da Cartografia
+
+- `V` selecionar/mover · `P` pino · `R` região · `T` rota · `M` régua
+- Clique para pôr pontos; `Enter` ou duplo clique conclui a região/rota; `Backspace` desfaz o último ponto
+- Roda do mouse: zoom · Espaço + arrastar (ou botão do meio): mover o mapa
+- `Delete`: apaga o pino/região/rota selecionado · `Ctrl+Z` / `Ctrl+Y`: desfazer / refazer · `Esc`: cancela
+
+### Atalhos do Cronos e da Genealogia
+
+- Cronos: `Ctrl` + roda = zoom, `Shift` + roda = andar no tempo, duplo clique numa trilha = novo evento naquela data,
+  arrastar um evento muda a data
+- Genealogia: duplo clique no cartão abre a ficha ao lado; `Delete` tira o personagem da árvore (a entidade continua);
+  com um vínculo selecionado, `Delete` remove a relação
+
+## Fichas, Bestiário e Rolador
+
+- **Modos Jogar e Editar**: em Jogar você clica para rolar, marca condições, gasta recursos e move itens. Em Editar
+  você adiciona, reordena (arrastando pela alça ⠿) e configura blocos, e escolhe 1, 2 ou 3 colunas por ficha e por bloco.
+- **Blocos**: Atributos, Perícias (soma, parada de dados ou role abaixo), Barras de recurso (com barra invertida para
+  Estresse/Corrupção), Valores e fórmulas, Ações e ataques, Condições, Contadores e relógios, Inventário em lista (com
+  carga), Inventário em grade 2D, Cartas de habilidade, Tags com grau, Texto livre (com @menções) e Retrato.
+- **Fórmulas**: `@{Força}`, `@{Força.mod}`, `@{PV.max}`, `@{Tag}`, `@{Inventário.total}`, com `+ − × ÷ ^ ( )` e
+  `floor, ceil, round, min, max, abs, clamp, if`. Tudo recalcula sozinho; referência circular e nome desconhecido
+  aparecem em vermelho com a explicação. O motor é um parser próprio: nunca usa `eval`.
+- **Templates**: "Salvar como template" em qualquer ficha. Eles aparecem em "Ponto de partida" ao criar fichas e criaturas.
+- **Bestiário**: criaturas com página na Wiki e ficha jogável. "Duplicar (variante)" cria versões. Criaturas da Wiki
+  sem ficha aparecem na lista com o botão "Criar ficha".
+- **Painel lateral**: em qualquer lugar onde uma entidade abre ao lado (Fluxo, Mapa, Cronos, Grafo, Genealogia), quem
+  tem ficha ganha a aba **Ficha**, jogável ali mesmo.
+
+- **Retrato**: no modo Editar, arraste a imagem para escolher o enquadramento e use o zoom (ou a roda do mouse);
+  formatos Quadrado, Vertical e Horizontal; "Centralizar" volta ao padrão.
+- **Enquadramento em todas as imagens**: avatar das entidades (menu da imagem na Wiki → "Ajustar enquadramento…"),
+  capa do mundo ("Editar detalhes" → "Ajustar enquadramento") e imagens do Fluxo (inspetor → "Ajustar enquadramento").
+  O ajuste vale em todo lugar onde a imagem aparece (listas, cartões, painel lateral, árvore). Trocar a imagem volta
+  ao centro. A imagem original nunca é alterada: só o recorte (zoom e posição) fica salvo.
+- **Rolagens da ficha**: "Limpar" no painel apaga só as rolagens daquela ficha; "Limpar" no Rolador apaga todas.
+
+### Notação do rolador
+
+| Exemplo | O que faz |
+| --- | --- |
+| `2d6 + @{Força.mod}` | Soma com valores da ficha escolhida |
+| `4d10kh2` / `2d20kl1` | Mantém os 2 maiores / o menor |
+| `4d6dl1` | Descarta o menor |
+| `6d10>=8` | Parada: conta os dados com 8 ou mais |
+| `@{Agilidade}d6>=5` | A quantidade de dados vem da ficha |
+| `3d6!` | Dados explodem no valor máximo |
+| `4dF` / `d%` | Dados Fudge / d100 |
+
+## Mesa virtual e janela dos jogadores
+
+- **Janela dos jogadores**: o botão "Janela dos jogadores" abre uma segunda janela limpa (sem painéis do mestre).
+  Arraste para a TV / projetor ou compartilhe no Discord; `F11` ou dois cliques deixam em tela cheia.
+  Ela recebe tudo por IPC: mapa, tokens visíveis, névoa, luz, régua, pings, iniciativa e o palco do Teatro.
+  "Seguir minha câmera" faz os jogadores verem o mesmo enquadramento que você; desligado, eles veem o enquadramento
+  fixado em "Cena → Fixar minha visão atual". "Tela preta" escurece a tela deles (pausa, troca de cena).
+- **Tokens**: arraste qualquer entidade da lista à esquerda para o mapa. Personagens ficam **ligados à ficha**
+  (PV e condições mudados na mesa mudam a ficha, e vice-versa). Criaturas entram como **cópia própria** (cada lobo
+  com seus PV). Dá para trocar no painel "Seleção". `H` oculta dos jogadores; dois cliques abrem a ficha ao lado.
+- **Grade**: quadrada, hexagonal ou nenhuma; tamanho, deslocamento, unidade por célula e "Calibrar pela imagem"
+  (arraste um retângulo sobre uma célula desenhada no mapa).
+- **Névoa de guerra**: pincel ou retângulo, revelar ou esconder; "Cobrir tudo" / "Revelar tudo". O mestre vê a
+  névoa translúcida; os jogadores veem preto.
+- **Paredes e luz**: `W` desenha paredes encadeadas (Enter ou botão direito termina), `D` cria portas, `L` põe luzes.
+  Com a iluminação dinâmica ligada, só o que a luz alcança aparece; paredes e portas fechadas bloqueiam.
+  Portas: um clique seleciona (o painel tem "Aberta" e "Excluir porta"); dois cliques abrem/fecham.
+  Luzes podem ser fixadas a um token (painel da luz → "Fixar a um token", painel do token → "Luz do token", ou
+  clique num token com a ferramenta `L`): acompanham o token e somem para os jogadores se ele estiver oculto.
+- **Teatro da Mente**: cenário + retratos (arraste entidades para o palco; clique para destacar quem fala) + legenda.
+- **Iniciativa**: adiciona tokens, rola usando a fórmula (padrão `1d20 + @{Iniciativa}` da ficha; sem ficha, `1d20`),
+  ordena, avança turnos e rodadas; o token da vez brilha nas duas janelas. As rolagens vão para o histórico.
+- **Sons**: músicas (uma por vez), ambientes (se somam) e efeitos; volume por faixa e geral. Tocam neste computador.
+- **Fluxo de Campanha**: o nó Cena tem "Ligar ao VTT" / "Ativar no VTT"; ativar abre a cena e mostra aos jogadores.
+
+### Atalhos da Mesa virtual
+
+- `V` selecionar/mover · `M` régua · `F` névoa · `W` paredes · `D` portas · `L` luz · `P` ping (ou `Alt` + clique)
+- Câmera: **só o botão do meio** arrasta o mapa (em qualquer ferramenta) · roda do mouse: zoom
+- Selecionar e mover: clique seleciona token, parede, porta ou luz e arrastar move; arrastar a partir do vazio
+  desenha uma caixa de seleção (pega tokens, luzes e paredes inteiras dentro dela) · `Shift` + clique ou caixa:
+  adiciona/tira da seleção · três cliques numa parede: seleciona todos os trechos ligados
+- Setas: movem a seleção uma célula · `Alt` ao soltar: sem encaixe na grade · `H`: oculta/mostra tokens
+- `Delete`: remove tudo o que está selecionado · `Ctrl+Z` / `Ctrl+Y`: desfazer / refazer · `Esc`: cancela
+- `Espaço`: fixa a visão atual para os jogadores · `Shift` + `Espaço`: liga/desliga "Seguir minha câmera"
+- `Esc` dentro de um campo de texto (tamanho da célula, raio da luz…) sai do campo e devolve os atalhos; campos
+  numéricos só aceitam números (e o sinal de menos quando o valor pode ser negativo)
+- Em desenvolvimento (`npm run dev`), `F12` ou `Ctrl+Shift+I` abrem as DevTools.
+
+## Backup
+
+- **Exportar**: em "Backup e armazenamento" (ou `Ctrl+K` → "Exportar"), gera um `.zip` com o mundo inteiro (sem arquivos
+  temporários e sem a lixeira interna).
+- **Importar**: na tela "Todos os mundos", em "Backup e armazenamento" ou pelo `Ctrl+K`, escolha um `.zip` exportado. Se o mundo já existe neste Vault, entra como cópia "(importado)".
+  Por segurança, a importação recusa `.zip` com caminhos fora da pasta, atalhos (links simbólicos) ou arquivos com
+  senha, ignora qualquer arquivo que não seja dado do mundo ou mídia (executáveis, scripts…) e limita o tamanho
+  total, para que um arquivo malicioso não consiga gravar fora do Vault nem lotar o disco.
+- "Backup e armazenamento" também mostra o uso de disco por categoria e encontra arquivos órfãos (que nada usa).

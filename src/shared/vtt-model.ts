@@ -1,0 +1,179 @@
+import { normalizeFraming } from './image-framing'
+import type { FogOp, InitiativeEntry, Soundboard, SoundTrack, TokenBar, VttLight, VttPortrait, VttScene, VttToken, VttView, VttWall } from './types'
+
+/* Shape of VTT files on disk. Shared by main (validation before writing) and renderer. */
+
+export const TOKEN_COLORS = ['#b385ff', '#ef476f', '#06d6a0', '#4cc9f0', '#ffd166', '#f4a261', '#8d99ae', '#f78fb3']
+export const MAX_TOKENS = 500
+export const MAX_WALLS = 3000
+export const MAX_FOG_OPS = 4000
+
+const HEX = /^#[0-9a-fA-F]{6}$/
+const uid = (): string => globalThis.crypto.randomUUID()
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+const arr = (v: unknown, max: number): Array<Record<string, unknown>> => (Array.isArray(v) ? v.slice(0, max).filter((x) => x && typeof x === 'object').map(obj) : [])
+const str = (v: unknown, max: number, fallback = ''): string => (typeof v === 'string' ? v.slice(0, max) : fallback)
+const num = (v: unknown, fallback: number, min = -1e7, max = 1e7): number => {
+  const n = typeof v === 'number' ? v : Number(v)
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback
+}
+const color = (v: unknown, fallback: string): string => (typeof v === 'string' && HEX.test(v) ? v : fallback)
+const id = (v: unknown): string => (typeof v === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(v) ? v : uid())
+const asset = (v: unknown): string | undefined => (typeof v === 'string' && /^assets\/[^\\]+$/.test(v) && !v.includes('..') ? v : undefined)
+const optId = (v: unknown): string | undefined => (typeof v === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(v) ? v : undefined)
+
+function bars(v: unknown): TokenBar[] {
+  return arr(v, 4).map((b, i) => ({
+    name: str(b.name, 40) || 'PV',
+    current: num(b.current, 0, -1e6, 1e6),
+    max: num(b.max, 10, 0, 1e6),
+    color: color(b.color, TOKEN_COLORS[(i + 1) % TOKEN_COLORS.length]),
+    inverted: b.inverted === true
+  }))
+}
+
+function token(t: Record<string, unknown>, i: number): VttToken {
+  const f = normalizeFraming(t.framing)
+  const entityId = optId(t.entityId)
+  const imagePath = asset(t.imagePath)
+  return {
+    id: id(t.id),
+    name: str(t.name, 80) || 'Token',
+    ...(entityId ? { entityId } : {}),
+    linkMode: t.linkMode === 'instance' ? 'instance' : 'linked',
+    x: num(t.x, 0),
+    y: num(t.y, 0),
+    size: num(t.size, 1, 0.25, 12),
+    ...(imagePath ? { imagePath } : {}),
+    ...(f ? { framing: f } : {}),
+    color: color(t.color, TOKEN_COLORS[i % TOKEN_COLORS.length]),
+    hidden: t.hidden === true,
+    light: num(t.light, 0, 0, 100),
+    bars: bars(t.bars),
+    conditions: (Array.isArray(t.conditions) ? t.conditions : []).filter((c): c is string => typeof c === 'string').map((c) => c.trim().slice(0, 40)).filter(Boolean).slice(0, 20),
+    showBars: t.showBars !== false
+  }
+}
+
+function wall(w: Record<string, unknown>): VttWall | null {
+  const c = Array.isArray(w.c) ? w.c.slice(0, 4).map((n) => num(n, NaN)) : []
+  if (c.length !== 4 || c.some((n) => !Number.isFinite(n))) return null
+  if (c[0] === c[2] && c[1] === c[3]) return null
+  return { id: id(w.id), c: c as [number, number, number, number], door: w.door === true, open: w.door === true && w.open === true }
+}
+
+function fogOp(o: Record<string, unknown>): FogOp | null {
+  const points = (Array.isArray(o.points) ? o.points.slice(0, 20000) : []).map((n) => Math.round(num(n, NaN) * 10) / 10).filter(Number.isFinite)
+  const shape = o.shape === 'rect' ? 'rect' : 'brush'
+  if (points.length < 2 || points.length % 2 !== 0 || (shape === 'rect' && points.length !== 4)) return null
+  return { op: o.op === 'hide' ? 'hide' : 'reveal', shape, points, radius: num(o.radius, 40, 1, 5000) }
+}
+
+function view(v: unknown): VttView | undefined {
+  const o = obj(v)
+  const r = { x: num(o.x, NaN), y: num(o.y, NaN), w: num(o.w, NaN, 1), h: num(o.h, NaN, 1) }
+  return Object.values(r).every(Number.isFinite) ? r : undefined
+}
+
+export function normalizeScene(raw: unknown, sceneId: string): VttScene {
+  const r = obj(raw)
+  const now = new Date().toISOString()
+  const g = obj(r.grid)
+  const fog = obj(r.fog)
+  const lighting = obj(r.lighting)
+  const th = obj(r.theater)
+  const ini = obj(r.initiative)
+  const mapPath = asset(r.mapPath)
+  const tokens = arr(r.tokens, MAX_TOKENS).map(token)
+  const seen = new Set<string>()
+  for (const t of tokens) {
+    if (seen.has(t.id)) t.id = uid()
+    seen.add(t.id)
+  }
+  const portraits: VttPortrait[] = arr(th.portraits, 12).map((p) => {
+    const f = normalizeFraming(p.framing)
+    const e = optId(p.entityId)
+    const img = asset(p.imagePath)
+    return { id: id(p.id), name: str(p.name, 80) || 'Retrato', ...(e ? { entityId: e } : {}), ...(img ? { imagePath: img } : {}), ...(f ? { framing: f } : {}) }
+  })
+  const entries: InitiativeEntry[] = arr(ini.entries, 100).map((e) => {
+    const t = optId(e.tokenId)
+    const en = optId(e.entityId)
+    return { id: id(e.id), name: str(e.name, 80) || 'Combatente', ...(t ? { tokenId: t } : {}), ...(en ? { entityId: en } : {}), value: num(e.value, 0, -999, 999), hidden: e.hidden === true }
+  })
+  const lights: VttLight[] = arr(r.lights, 300).map((l) => {
+    const tokenId = optId(l.tokenId)
+    return { id: id(l.id), x: num(l.x, 0), y: num(l.y, 0), radius: num(l.radius, 4, 0.5, 200), color: color(l.color, '#ffd166'), ...(tokenId ? { tokenId } : {}) }
+  })
+  // v0.6.0 token light radius → attached light (deterministic id, so normalizing twice is harmless)
+  for (const t of tokens) {
+    if (t.light > 0) {
+      if (!lights.some((l) => l.tokenId === t.id)) lights.push({ id: `light-${t.id}`, x: t.x, y: t.y, radius: Math.max(0.5, t.light), color: '#ffd166', tokenId: t.id })
+      t.light = 0
+    }
+  }
+  // attachments to tokens that no longer exist become free lights
+  const tokenIds = new Set(tokens.map((t) => t.id))
+  for (const l of lights) if (l.tokenId && !tokenIds.has(l.tokenId)) delete l.tokenId
+  const spotlightId = optId(th.spotlightId)
+  const bg = asset(th.backgroundPath)
+  const pv = view(r.playersView)
+  return {
+    schemaVersion: 1,
+    id: sceneId,
+    name: str(r.name, 120).trim() || 'Cena sem nome',
+    mode: r.mode === 'theater' ? 'theater' : 'tactical',
+    ...(mapPath ? { mapPath } : {}),
+    mapWidth: num(r.mapWidth, 0, 0, 100000),
+    mapHeight: num(r.mapHeight, 0, 0, 100000),
+    grid: {
+      type: g.type === 'hex' || g.type === 'none' ? g.type : 'square',
+      size: num(g.size, 70, 8, 1000),
+      offsetX: num(g.offsetX, 0, -1000, 1000),
+      offsetY: num(g.offsetY, 0, -1000, 1000),
+      color: color(g.color, '#000000'),
+      opacity: num(g.opacity, 0.35, 0, 1),
+      unitsPerCell: num(g.unitsPerCell, 1.5, 0.01, 1e6),
+      unit: str(g.unit, 12).trim() || 'm'
+    },
+    tokens,
+    walls: arr(r.walls, MAX_WALLS)
+      .map(wall)
+      .filter((w): w is VttWall => w !== null),
+    lights,
+    fog: {
+      enabled: fog.enabled === true,
+      ops: arr(fog.ops, MAX_FOG_OPS)
+        .map(fogOp)
+        .filter((o): o is FogOp => o !== null)
+    },
+    lighting: { enabled: lighting.enabled === true, darkness: num(lighting.darkness, 0.85, 0, 1) },
+    theater: { ...(bg ? { backgroundPath: bg } : {}), portraits, ...(spotlightId && portraits.some((p) => p.id === spotlightId) ? { spotlightId } : {}), caption: str(th.caption, 2000) },
+    initiative: { round: Math.round(num(ini.round, 1, 1, 9999)), turn: Math.round(num(ini.turn, 0, 0, 99)), entries, visible: ini.visible !== false, formula: str(ini.formula, 200).trim() || '1d20 + @{Iniciativa}' },
+    ...(pv ? { playersView: pv } : {}),
+    createdAt: typeof r.createdAt === 'string' ? r.createdAt : now,
+    updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : now
+  }
+}
+
+export function sceneMeta(s: VttScene): { id: string; name: string; mode: VttScene['mode']; mapPath?: string; tokenCount: number; updatedAt: string } {
+  return { id: s.id, name: s.name, mode: s.mode, ...(s.mapPath ? { mapPath: s.mapPath } : {}), tokenCount: s.tokens.length, updatedAt: s.updatedAt }
+}
+
+export function normalizeSoundboard(raw: unknown): Soundboard {
+  const r = obj(raw)
+  const tracks: SoundTrack[] = []
+  for (const t of arr(r.tracks, 200)) {
+    const path = asset(t.path)
+    if (!path) continue
+    tracks.push({
+      id: id(t.id),
+      name: str(t.name, 80) || 'Faixa',
+      path,
+      kind: t.kind === 'music' || t.kind === 'effect' ? t.kind : 'ambience',
+      loop: typeof t.loop === 'boolean' ? t.loop : t.kind !== 'effect',
+      volume: num(t.volume, 0.8, 0, 1)
+    })
+  }
+  return { schemaVersion: 1, tracks }
+}

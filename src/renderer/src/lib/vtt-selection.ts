@@ -1,0 +1,17 @@
+import { removeTokens } from '@renderer/lib/vtt-tokens'
+import { NO_SELECTION, selectionSize, useVtt } from '@renderer/store/vtt-store'
+
+/** Deletes everything selected on the VTT (tokens, walls/doors, free lights) as a single undo step. */
+export function deleteSelection(): void {
+  const s = useVtt.getState()
+  const sel = s.selection
+  if (!selectionSize(sel)) return
+  const tokens = new Set(sel.tokens)
+  const walls = new Set(sel.walls)
+  const lights = new Set(sel.lights)
+  s.mutate((sc) => {
+    const out = tokens.size ? removeTokens(sc, tokens) : sc
+    return { ...out, walls: out.walls.filter((w) => !walls.has(w.id)), lights: out.lights.filter((l) => !lights.has(l.id)) }
+  })
+  s.select(NO_SELECTION)
+}

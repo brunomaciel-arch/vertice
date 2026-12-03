@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Vértice: two faceted planes meeting at a glowing vertex, over a faint hex grid (worldbuilding + tabletop) -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#34364f"/>
+      <stop offset="1" stop-color="#1f2133"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.72" r="0.55">
+      <stop offset="0" stop-color="#e8cf9e" stop-opacity="0.30"/>
+      <stop offset="0.45" stop-color="#b4a9e0" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#b4a9e0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="left" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#cdc5f0"/>
+      <stop offset="1" stop-color="#9890cf"/>
+    </linearGradient>
+    <linearGradient id="leftShade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9a92d2"/>
+      <stop offset="1" stop-color="#746cb0"/>
+    </linearGradient>
+    <linearGradient id="right" x1="1" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#a9d0c9"/>
+      <stop offset="1" stop-color="#76a39c"/>
+    </linearGradient>
+    <linearGradient id="rightShade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7aa7a0"/>
+      <stop offset="1" stop-color="#557f79"/>
+    </linearGradient>
+    <radialGradient id="node" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#fff3d6"/>
+      <stop offset="1" stop-color="#e0bf83"/>
+    </radialGradient>
+    <pattern id="hex" width="96" height="166.28" patternUnits="userSpaceOnUse" patternTransform="translate(512 512)">
+      <path d="M48 0 L96 27.71 L96 83.14 L48 110.85 L0 83.14 L0 27.71 Z M48 110.85 L48 166.28 M0 27.71 L-48 0 M96 27.71 L144 0" fill="none" stroke="#c9c3ec" stroke-width="3"/>
+    </pattern>
+    <clipPath id="clip"><rect width="1024" height="1024" rx="232"/></clipPath>
+  </defs>
+  <g clip-path="url(#clip)">
+    <rect width="1024" height="1024" fill="url(#tile)"/>
+    <rect width="1024" height="1024" fill="url(#hex)" opacity="0.06"/>
+    <rect width="1024" height="1024" fill="url(#halo)"/>
+  </g>
+  <rect x="6" y="6" width="1012" height="1012" rx="228" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="12"/>
+  <!-- faint top edge: the three vertices form a triangle (a graph, a map, a table) -->
+  <line x1="214" y1="252" x2="810" y2="252" stroke="#e8cf9e" stroke-opacity="0.35" stroke-width="8" stroke-linecap="round"/>
+  <!-- left plane: light face + shaded inner face -->
+  <polygon points="214,252 420,252 512,540 512,752" fill="url(#left)"/>
+  <polygon points="420,252 512,540 512,752 462,580" fill="url(#leftShade)" opacity="0.9"/>
+  <!-- right plane -->
+  <polygon points="810,252 604,252 512,540 512,752" fill="url(#right)"/>
+  <polygon points="604,252 512,540 512,752 562,580" fill="url(#rightShade)" opacity="0.9"/>
+  <!-- ridge highlight -->
+  <line x1="512" y1="548" x2="512" y2="740" stroke="#ffffff" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round"/>
+  <!-- outer vertices -->
+  <circle cx="214" cy="252" r="40" fill="#24263a" stroke="#d6cff4" stroke-width="14"/>
+  <circle cx="810" cy="252" r="40" fill="#24263a" stroke="#b3d8d1" stroke-width="14"/>
+  <!-- the vertex -->
+  <circle cx="512" cy="764" r="112" fill="#e8cf9e" opacity="0.14"/>
+  <circle cx="512" cy="764" r="66" fill="url(#node)" stroke="#24263a" stroke-width="14"/>
+</svg>

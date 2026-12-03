@@ -1,0 +1,28 @@
+# Changelog
+
+Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões seguem
+[SemVer](https://semver.org/lang/pt-BR/).
+
+## [1.0.0] — 2026-12-03
+
+Primeira versão oficial, com o nome **Vértice — Worldbuilding & VTT**.
+
+### Módulos
+- Wiki de entidades com `@menções`, backlinks, propriedades, relações e enquadramento de imagens.
+- Diário de sessão e Ideias (com conversão em página da Wiki ou nó do Fluxo).
+- Fluxo de Campanha: canvas de cenas, testes e escolhas com modo de execução ao vivo.
+- Grafo, Genealogia, Cartografia (pinos, regiões, rotas, escala), Cronos e Calendário fictício (luas, estações,
+  feriados; mês e ano escolhidos direto no topo).
+- Fichas agnósticas de sistema com fórmulas, templates e Bestiário; Rolador de dados com notação completa.
+- Mesa virtual: grade quadrada/hexagonal, tokens ligados às fichas, névoa, paredes, portas, luz dinâmica (luzes
+  fixáveis em tokens), seleção por caixa, iniciativa, trilha sonora, Teatro da Mente e janela dos jogadores.
+- Backup: exportar e importar mundos em `.zip`; uso de disco e arquivos órfãos.
+
+### Segurança
+- Electron 45, sandbox em todas as janelas, CSP, bloqueio de navegação/pop-ups/permissões e validação da origem do IPC.
+- Importação de `.zip` própria e segura (sem *zip slip*, links simbólicos, executáveis ou *zip bombs*).
+- Fuses do Electron e instalador sem `node_modules`.
+
+### Mudanças para quem usava a versão de testes ("SDG WorldForge")
+- O app agora se chama **Vértice**. As preferências (tema e Vaults recentes) são copiadas sozinhas na primeira
+  abertura; os mundos continuam no mesmo Vault. Desinstale o "SDG WorldForge" antigo pelo Painel de Controle.

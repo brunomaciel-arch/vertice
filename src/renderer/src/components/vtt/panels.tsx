@@ -1,0 +1,836 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Dices, Eye, EyeOff, ImagePlus, Lightbulb, Music, Pause, Play, Plus, Repeat, ScrollText, Square, Swords, Trash2, UserPlus, Volume2, X } from 'lucide-react'
+import { toast } from 'sonner'
+import type { InitiativeEntry, SoundTrack, VttLight, VttScene, VttToken } from '@shared/types'
+import { TOKEN_COLORS } from '@shared/vtt-model'
+import { Button } from '@renderer/components/ui/button'
+import { Input } from '@renderer/components/ui/input'
+import { NumField } from '@renderer/components/sheet/fields'
+import { checkRoll } from '@renderer/components/sheet/context'
+import { evaluateSheet } from '@renderer/lib/sheet-eval'
+import { playTrack, setTrackVolume, stopAll, stopTrack, useSound } from '@renderer/lib/soundboard'
+import { pinPlayersView } from '@renderer/lib/vtt-sync'
+import { removeTokens, resolveToken, setTokenBar, sheetConditions, sheetOf, toggleTokenCondition } from '@renderer/lib/vtt-tokens'
+import { connectedWalls } from '@renderer/lib/vtt-geometry'
+import { deleteSelection } from '@renderer/lib/vtt-selection'
+import { assetUrl, cn } from '@renderer/lib/utils'
+import { useApp } from '@renderer/store/app-store'
+import { useRolls } from '@renderer/store/roll-store'
+import { useSheets } from '@renderer/store/sheets-store'
+import { NO_SELECTION, useVtt, type VttSelection } from '@renderer/store/vtt-store'
+import { useWorld } from '@renderer/store/world-store'
+
+const uid = (): string => globalThis.crypto.randomUUID()
+const v = useVtt.getState
+const label = 'text-xs font-medium text-muted-foreground'
+
+function Section({ title, children, actions }: { title: string; children: React.ReactNode; actions?: React.ReactNode }): JSX.Element {
+  return (
+    <section className="grid gap-2 border-b p-3">
+      <div className="flex items-center gap-2">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
+        <span className="ml-auto flex gap-1">{actions}</span>
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode }): JSX.Element {
+  return (
+    <label className="flex items-center gap-2 text-sm">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="accent-[hsl(var(--primary))]" />
+      {children}
+    </label>
+  )
+}
+
+/** Loads an image to read its natural size. */
+export function naturalSize(src: string): Promise<{ w: number; h: number }> {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.onload = () => resolve({ w: img.naturalWidth, h: img.naturalHeight })
+    img.onerror = () => reject(new Error('Não foi possível ler a imagem.'))
+    img.src = src
+  })
+}
+
+export async function pickMap(worldId: string): Promise<{ mapPath: string; mapWidth: number; mapHeight: number } | null> {
+  try {
+    const p = await window.api.images.pickAndImport(worldId, 'maps')
+    if (!p) return null
+    const { w, h } = await naturalSize(assetUrl(worldId, p))
+    return { mapPath: p, mapWidth: w, mapHeight: h }
+  } catch (e) {
+    toast.error(e instanceof Error ? e.message : 'Não foi possível usar a imagem.')
+    return null
+  }
+}
+
+/* ================================== Scene ================================== */
+
+export function ScenePanel({ worldId, scene }: { worldId: string; scene: VttScene }): JSX.Element {
+  const mutate = useVtt((s) => s.mutate)
+  const fogBrush = useVtt((s) => s.fogBrush)
+  const setTool = useVtt((s) => s.setTool)
+  const g = scene.grid
+  const setGrid = (p: Partial<VttScene['grid']>): void => mutate((s) => ({ ...s, grid: { ...s.grid, ...p } }), `grid:${Object.keys(p).join()}`)
+  return (
+    <div>
+      <Section title="Cena">
+        <label className="grid gap-1">
+          <span className={label}>Nome</span>
+          <Input aria-label="Nome da cena" value={scene.name} maxLength={120} onChange={(e) => mutate((s) => ({ ...s, name: e.target.value }), 'name')} />
+        </label>
+        <div role="radiogroup" aria-label="Modo da cena" className="flex rounded-md border p-0.5 text-sm">
+          {(
+            [
+              ['tactical', 'Tático (mapa e grade)'],
+              ['theater', 'Teatro da Mente']
+            ] as const
+          ).map(([m, l]) => (
+            <button key={m} type="button" role="radio" aria-checked={scene.mode === m} onClick={() => mutate((s) => ({ ...s, mode: m }))} className={cn('flex-1 rounded px-2 py-1', scene.mode === m ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>
+              {l}
+            </button>
+          ))}
+        </div>
+      </Section>
+
+      {scene.mode === 'theater' ? (
+        <Section title="Palco">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={async () => {
+              try {
+                const p = await window.api.images.pickAndImport(worldId, 'images')
+                if (p) mutate((s) => ({ ...s, theater: { ...s.theater, backgroundPath: p } }))
+              } catch (e) {
+                toast.error(e instanceof Error ? e.message : 'Não foi possível usar a imagem.')
+              }
+            }}
+          >
+            <ImagePlus /> {scene.theater.backgroundPath ? 'Trocar cenário' : 'Escolher cenário'}
+          </Button>
+          <label className="grid gap-1">
+            <span className={label}>Legenda / narração (aparece para os jogadores)</span>
+            <textarea aria-label="Legenda do palco" value={scene.theater.caption} rows={3} maxLength={2000} onChange={(e) => mutate((s) => ({ ...s, theater: { ...s.theater, caption: e.target.value } }), 'caption')} className="rounded-md border border-input bg-background px-2 py-1 text-sm" />
+          </label>
+          <span className={label}>Retratos (arraste entidades da lista à esquerda para o palco; clique no retrato para destacar)</span>
+          <ul className="grid gap-1">
+            {scene.theater.portraits.map((p, i) => (
+              <li key={p.id} className="flex items-center gap-1.5 text-sm">
+                <span className={cn('min-w-0 flex-1 truncate', scene.theater.spotlightId === p.id && 'font-semibold text-amber-500')}>{p.name}</span>
+                <button type="button" aria-label={`Mover ${p.name} para a esquerda`} disabled={i === 0} className="rounded p-1 hover:bg-accent disabled:opacity-30" onClick={() => mutate((s) => { const ps = [...s.theater.portraits]; [ps[i - 1], ps[i]] = [ps[i], ps[i - 1]]; return { ...s, theater: { ...s.theater, portraits: ps } } })}>
+                  <ArrowUp className="size-3.5 -rotate-90" />
+                </button>
+                <button type="button" aria-label={`Remover ${p.name} do palco`} className="rounded p-1 hover:bg-accent hover:text-destructive" onClick={() => mutate((s) => ({ ...s, theater: { ...s.theater, portraits: s.theater.portraits.filter((x) => x.id !== p.id), spotlightId: s.theater.spotlightId === p.id ? undefined : s.theater.spotlightId } }))}>
+                  <X className="size-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : (
+        <>
+          <Section title="Mapa">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                const m = await pickMap(worldId)
+                if (m) mutate((s) => ({ ...s, ...m }))
+              }}
+            >
+              <ImagePlus /> {scene.mapPath ? 'Trocar mapa' : 'Escolher imagem do mapa'}
+            </Button>
+            {scene.mapPath && <p className="text-[11px] text-muted-foreground">{scene.mapWidth} × {scene.mapHeight} px</p>}
+          </Section>
+          <Section title="Grade">
+            <div role="radiogroup" aria-label="Tipo de grade" className="flex rounded-md border p-0.5 text-sm">
+              {(
+                [
+                  ['square', 'Quadrada'],
+                  ['hex', 'Hexagonal'],
+                  ['none', 'Sem grade']
+                ] as const
+              ).map(([t, l]) => (
+                <button key={t} type="button" role="radio" aria-checked={g.type === t} onClick={() => setGrid({ type: t })} className={cn('flex-1 rounded px-2 py-1', g.type === t ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <label className="grid gap-1">
+                <span className={label}>Célula (px)</span>
+                <NumField aria-label="Tamanho da célula" value={g.size} min={8} max={1000} step={1} onChange={(n) => setGrid({ size: n })} />
+              </label>
+              <label className="grid gap-1">
+                <span className={label}>Desloc. X</span>
+                <NumField aria-label="Deslocamento X da grade" value={g.offsetX} min={-1000} max={1000} onChange={(n) => setGrid({ offsetX: n })} />
+              </label>
+              <label className="grid gap-1">
+                <span className={label}>Desloc. Y</span>
+                <NumField aria-label="Deslocamento Y da grade" value={g.offsetY} min={-1000} max={1000} onChange={(n) => setGrid({ offsetY: n })} />
+              </label>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => setTool('calibrate')} title="Arraste um retângulo sobre uma célula desenhada no mapa">
+              <Square /> Calibrar pela imagem
+            </Button>
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+              <label className="grid gap-1">
+                <span className={label}>Cada célula vale</span>
+                <NumField aria-label="Distância por célula" value={g.unitsPerCell} min={0.01} step={0.5} onChange={(n) => setGrid({ unitsPerCell: n })} />
+              </label>
+              <label className="grid w-20 gap-1">
+                <span className={label}>Unidade</span>
+                <Input aria-label="Unidade de distância" value={g.unit} maxLength={12} onChange={(e) => setGrid({ unit: e.target.value })} />
+              </label>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={label}>Cor</span>
+              {['#000000', '#ffffff', '#ffd166', '#4cc9f0'].map((c) => (
+                <button key={c} type="button" aria-label={`Cor da grade ${c}`} onClick={() => setGrid({ color: c })} className={cn('size-5 rounded-full border-2', g.color === c ? 'border-primary' : 'border-muted')} style={{ background: c }} />
+              ))}
+              <input type="range" aria-label="Opacidade da grade" min={0} max={1} step={0.05} value={g.opacity} onChange={(e) => setGrid({ opacity: Number(e.target.value) })} className="min-w-0 flex-1 accent-[hsl(var(--primary))]" />
+            </div>
+          </Section>
+          <Section title="Névoa de guerra">
+            <Toggle checked={scene.fog.enabled} onChange={(on) => mutate((s) => ({ ...s, fog: { ...s.fog, enabled: on } }))}>
+              Névoa ligada (jogadores só veem o que foi revelado)
+            </Toggle>
+            <div className="flex flex-wrap gap-1.5">
+              <div role="radiogroup" aria-label="Pincel de névoa" className="flex rounded-md border p-0.5 text-xs">
+                {(
+                  [
+                    ['reveal', 'Revelar'],
+                    ['hide', 'Esconder']
+                  ] as const
+                ).map(([m, l]) => (
+                  <button key={m} type="button" role="radio" aria-checked={fogBrush.mode === m} onClick={() => { v().setFogBrush({ mode: m }); setTool('fog') }} className={cn('rounded px-2 py-1', fogBrush.mode === m ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+              <div role="radiogroup" aria-label="Forma do pincel" className="flex rounded-md border p-0.5 text-xs">
+                {(
+                  [
+                    ['brush', 'Pincel'],
+                    ['rect', 'Retângulo']
+                  ] as const
+                ).map(([m, l]) => (
+                  <button key={m} type="button" role="radio" aria-checked={fogBrush.shape === m} onClick={() => { v().setFogBrush({ shape: m }); setTool('fog') }} className={cn('rounded px-2 py-1', fogBrush.shape === m ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {fogBrush.shape === 'brush' && (
+              <label className="flex items-center gap-2 text-xs">
+                <span className="text-muted-foreground">Raio</span>
+                <input type="range" aria-label="Raio do pincel" min={10} max={400} step={5} value={fogBrush.radius} onChange={(e) => v().setFogBrush({ radius: Number(e.target.value) })} className="min-w-0 flex-1 accent-[hsl(var(--primary))]" />
+                <span className="w-10 text-right tabular-nums">{fogBrush.radius}</span>
+              </label>
+            )}
+            <div className="flex gap-1.5">
+              <Button variant="outline" size="sm" className="flex-1" onClick={() => mutate((s) => ({ ...s, fog: { enabled: true, ops: [] } }))}>
+                <EyeOff /> Cobrir tudo
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="flex-1"
+                onClick={() => {
+                  const w = Math.max(scene.mapWidth, 20000)
+                  const h = Math.max(scene.mapHeight, 20000)
+                  mutate((s) => ({ ...s, fog: { enabled: true, ops: [{ op: 'reveal', shape: 'rect', points: [-w, -h, w * 2, h * 2], radius: 1 }] } }))
+                }}
+              >
+                <Eye /> Revelar tudo
+              </Button>
+            </div>
+          </Section>
+          <Section title="Paredes e luz">
+            <Toggle checked={scene.lighting.enabled} onChange={(on) => mutate((s) => ({ ...s, lighting: { ...s.lighting, enabled: on } }))}>
+              Iluminação dinâmica (paredes bloqueiam a luz)
+            </Toggle>
+            <label className="flex items-center gap-2 text-xs">
+              <span className="text-muted-foreground">Escuridão</span>
+              <input type="range" aria-label="Escuridão" min={0.2} max={1} step={0.05} value={scene.lighting.darkness} onChange={(e) => mutate((s) => ({ ...s, lighting: { ...s.lighting, darkness: Number(e.target.value) } }), 'darkness')} className="min-w-0 flex-1 accent-[hsl(var(--primary))]" />
+              <span className="w-9 text-right tabular-nums">{Math.round(scene.lighting.darkness * 100)}%</span>
+            </label>
+            <p className="text-[11px] text-muted-foreground">
+              {scene.walls.length} parede(s) · {scene.lights.length} luz(es). Ferramentas: <b>W</b> parede (cliques encadeados, Enter termina), <b>D</b> porta, <b>L</b> luz. Tokens com "Luz" iluminam ao redor.
+            </p>
+            {(scene.walls.length > 0 || scene.lights.length > 0) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-destructive"
+                onClick={() =>
+                  useApp.getState().askConfirm({
+                    title: 'Apagar todas as paredes e luzes?',
+                    description: 'As portas também saem. Dá para desfazer com Ctrl+Z.',
+                    confirmLabel: 'Apagar',
+                    destructive: true,
+                    onConfirm: () => mutate((s) => ({ ...s, walls: [], lights: [] }))
+                  })
+                }
+              >
+                <Trash2 /> Apagar paredes e luzes
+              </Button>
+            )}
+          </Section>
+        </>
+      )}
+      <Section title="Visão dos jogadores">
+        <p className="text-[11px] text-muted-foreground">Com "Seguir minha câmera" desligado, os jogadores veem o enquadramento fixado aqui.</p>
+        <Button variant="outline" size="sm" className="justify-between" onClick={() => pinPlayersView() && toast.success('Enquadramento dos jogadores fixado.')}>
+          Fixar minha visão atual para os jogadores
+          <kbd className="rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground">Espaço</kbd>
+        </Button>
+        <p className="text-[11px] text-muted-foreground">Atalhos: Espaço fixa a visão atual; Shift+Espaço liga/desliga "Seguir minha câmera".</p>
+      </Section>
+    </div>
+  )
+}
+
+/* ================================== Token ================================== */
+
+export function TokenPanel({ scene, tokenId, onOpenEntity }: { scene: VttScene; tokenId: string; onOpenEntity: (id: string) => void }): JSX.Element | null {
+  const mutate = useVtt((s) => s.mutate)
+  const entities = useWorld((s) => s.entities)
+  useSheets((s) => s.docs)
+  const raw = scene.tokens.find((t) => t.id === tokenId)
+  const [newCond, setNewCond] = useState('')
+  const [newBar, setNewBar] = useState('')
+  if (!raw) return null
+  const entity = raw.entityId ? entities.find((e) => e.id === raw.entityId) : undefined
+  const t = resolveToken(raw, new Map(entities.map((e) => [e.id, e])))
+  const doc = sheetOf(entity)
+  const linkedSheet = raw.linkMode === 'linked' && !!doc
+  const set = (p: Partial<VttToken>, key?: string): void => mutate((s) => ({ ...s, tokens: s.tokens.map((x) => (x.id === tokenId ? { ...x, ...p } : x)) }), key)
+  const mutateToken = (fn: (x: VttToken) => VttToken): void => mutate((s) => ({ ...s, tokens: s.tokens.map((x) => (x.id === tokenId ? fn(x) : x)) }), `bars:${tokenId}`)
+  const condOptions = linkedSheet && doc ? sheetConditions(doc).all : [...new Set([...raw.conditions, 'Caído', 'Agarrado', 'Atordoado', 'Envenenado', 'Cego', 'Amedrontado'])]
+
+  return (
+    <div>
+      <Section title="Token">
+        {raw.entityId && raw.linkMode === 'linked' ? (
+          <p className="font-semibold">{t.name}</p>
+        ) : (
+          <Input aria-label="Nome do token" value={raw.name} maxLength={80} onChange={(e) => set({ name: e.target.value }, 'tname')} />
+        )}
+        {entity && (
+          <div className="grid gap-1.5">
+            <div role="radiogroup" aria-label="Vínculo do token" className="flex rounded-md border p-0.5 text-xs">
+              {(
+                [
+                  ['linked', 'Ligado à ficha'],
+                  ['instance', 'Cópia própria']
+                ] as const
+              ).map(([m, l]) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={raw.linkMode === m}
+                  onClick={() => set(m === 'instance' && raw.linkMode === 'linked' ? { linkMode: m, name: t.name, bars: t.bars, conditions: t.conditions } : { linkMode: m })}
+                  className={cn('flex-1 rounded px-2 py-1', raw.linkMode === m ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-muted-foreground">{raw.linkMode === 'linked' ? 'PV e condições são os da ficha: mudar aqui muda a ficha.' : 'PV e condições só deste token (ex.: vários goblins da mesma ficha).'}</p>
+            <Button variant="outline" size="sm" onClick={() => onOpenEntity(entity.id)}>
+              <ScrollText /> Ver ficha e página ao lado
+            </Button>
+          </div>
+        )}
+      </Section>
+      <Section title="Barras" actions={<Toggle checked={raw.showBars} onChange={(on) => set({ showBars: on })}>Jogadores veem</Toggle>}>
+        {t.bars.length === 0 && <p className="text-xs text-muted-foreground">{linkedSheet ? 'A ficha não tem barras de recurso.' : 'Sem barras.'}</p>}
+        {t.bars.map((b, i) => (
+          <div key={i} className="grid gap-1">
+            <div className="flex items-center gap-1.5 text-sm">
+              <span className="min-w-0 flex-1 truncate">{b.name}</span>
+              <button type="button" aria-label={`Diminuir ${b.name} do token`} className="rounded border p-0.5 hover:bg-accent" onClick={() => setTokenBar(raw, i, b.current - 1, mutateToken)}>
+                <ChevronLeft className="size-3.5" />
+              </button>
+              <NumField aria-label={`${b.name} do token`} className="h-7 w-14 px-1 text-center" value={b.current} onChange={(n) => setTokenBar(raw, i, n, mutateToken)} />
+              <span className="text-xs text-muted-foreground">/ {b.max}</span>
+              <button type="button" aria-label={`Aumentar ${b.name} do token`} className="rounded border p-0.5 hover:bg-accent" onClick={() => setTokenBar(raw, i, b.current + 1, mutateToken)}>
+                <ChevronRight className="size-3.5" />
+              </button>
+              {!linkedSheet && (
+                <button type="button" aria-label={`Remover barra ${b.name}`} className="rounded p-0.5 text-muted-foreground hover:text-destructive" onClick={() => set({ bars: raw.bars.filter((_, j) => j !== i) })}>
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+              <div className="h-full" style={{ width: `${b.max > 0 ? Math.min(100, Math.max(0, (b.current / b.max) * 100)) : 0}%`, background: b.color }} />
+            </div>
+            {!linkedSheet && (
+              <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                Máximo
+                <NumField aria-label={`Máximo de ${b.name}`} className="h-6 w-16 px-1" value={b.max} min={0} onChange={(n) => set({ bars: raw.bars.map((x, j) => (j === i ? { ...x, max: n } : x)) })} />
+              </label>
+            )}
+          </div>
+        ))}
+        {!linkedSheet && raw.bars.length < 2 && (
+          <div className="flex gap-1.5">
+            <Input aria-label="Nova barra" placeholder="Nova barra (ex.: PV)" value={newBar} onChange={(e) => setNewBar(e.target.value)} className="h-8" />
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8"
+              disabled={!newBar.trim()}
+              onClick={() => {
+                set({ bars: [...raw.bars, { name: newBar.trim(), current: 10, max: 10, color: TOKEN_COLORS[(raw.bars.length + 1) % TOKEN_COLORS.length], inverted: false }] })
+                setNewBar('')
+              }}
+            >
+              <Plus />
+            </Button>
+          </div>
+        )}
+      </Section>
+      <Section title="Condições">
+        <div className="flex flex-wrap gap-1">
+          {condOptions.map((c) => {
+            const on = t.conditions.includes(c)
+            return (
+              <button key={c} type="button" aria-pressed={on} onClick={() => toggleTokenCondition(raw, c, mutateToken)} className={cn('rounded-full border px-2 py-0.5 text-xs', on ? 'border-amber-500 bg-amber-500/15 font-semibold text-amber-500' : 'text-muted-foreground hover:bg-accent')}>
+                {c}
+              </button>
+            )
+          })}
+        </div>
+        {!linkedSheet && (
+          <div className="flex gap-1.5">
+            <Input aria-label="Nova condição" placeholder="Outra condição…" value={newCond} onChange={(e) => setNewCond(e.target.value)} className="h-8" onKeyDown={(e) => {
+              if (e.key === 'Enter' && newCond.trim()) {
+                set({ conditions: [...raw.conditions, newCond.trim()] })
+                setNewCond('')
+              }
+            }} />
+          </div>
+        )}
+      </Section>
+      <Section title="Aparência">
+        <label className="grid gap-1">
+          <span className={label}>Tamanho (células)</span>
+          <NumField aria-label="Tamanho do token" value={raw.size} min={0.25} max={12} step={0.5} onChange={(n) => set({ size: n })} />
+        </label>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {TOKEN_COLORS.map((c) => (
+            <button key={c} type="button" aria-label={`Cor ${c}`} onClick={() => set({ color: c })} className={cn('size-5 rounded-full border-2', raw.color === c ? 'border-foreground' : 'border-transparent')} style={{ background: c }} />
+          ))}
+        </div>
+        <Toggle checked={raw.hidden} onChange={(on) => set({ hidden: on })}>
+          Oculto dos jogadores (H)
+        </Toggle>
+        <div className="flex gap-1.5">
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1"
+            onClick={() => {
+              if (scene.initiative.entries.some((e) => e.tokenId === tokenId)) return toast.info('Já está na iniciativa.')
+              mutate((s) => ({ ...s, initiative: { ...s.initiative, entries: [...s.initiative.entries, { id: uid(), name: t.name, tokenId, ...(raw.entityId ? { entityId: raw.entityId } : {}), value: 0, hidden: raw.hidden }] } }))
+            }}
+          >
+            <Swords /> Para a iniciativa
+          </Button>
+          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => { mutate((s) => removeTokens(s, new Set([tokenId]))); v().select(NO_SELECTION) }}>
+            <Trash2 /> Remover
+          </Button>
+        </div>
+      </Section>
+      <TokenLights scene={scene} tokenId={tokenId} />
+    </div>
+  )
+}
+
+const LIGHT_COLORS = ['#ffd166', '#ff9f1c', '#f8f9fa', '#8ecae6', '#06d6a0', '#c77dff', '#ef476f']
+
+function LightFields({ l, set }: { l: VttLight; set: (p: Partial<VttLight>) => void }): JSX.Element {
+  return (
+    <div className="grid gap-1.5">
+      <label className="flex items-center gap-2 text-xs">
+        <Lightbulb className="size-4 shrink-0" style={{ color: l.color }} />
+        <span className="text-muted-foreground">Raio (células)</span>
+        <NumField aria-label="Raio da luz" className="h-7 w-16" value={l.radius} min={0.5} max={200} onChange={(n) => set({ radius: n })} />
+      </label>
+      <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Cor da luz">
+        {LIGHT_COLORS.map((c) => (
+          <button key={c} type="button" role="radio" aria-checked={l.color === c} aria-label={`Cor da luz ${c}`} onClick={() => set({ color: c })} className={cn('size-5 rounded-full border-2', l.color === c ? 'border-foreground' : 'border-transparent')} style={{ background: c }} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** Lights carried by a token (torch, lantern, darkvision…): they follow it wherever it moves. */
+function TokenLights({ scene, tokenId }: { scene: VttScene; tokenId: string }): JSX.Element {
+  const mutate = useVtt((s) => s.mutate)
+  const mine = scene.lights.filter((l) => l.tokenId === tokenId)
+  const free = scene.lights.filter((l) => !l.tokenId)
+  const token = scene.tokens.find((t) => t.id === tokenId)
+  const setLight = (id: string, p: Partial<VttLight>): void => mutate((s) => ({ ...s, lights: s.lights.map((x) => (x.id === id ? { ...x, ...p } : x)) }), `l:${id}`)
+  return (
+    <Section
+      title="Luz do token"
+      actions={
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 px-1.5 text-xs"
+          onClick={() => token && mutate((s) => ({ ...s, lights: [...s.lights, { id: uid(), x: token.x, y: token.y, radius: 6, color: '#ffd166', tokenId }], lighting: { ...s.lighting, enabled: true } }))}
+        >
+          <Plus /> Adicionar luz
+        </Button>
+      }
+    >
+      {mine.length === 0 && <p className="text-xs text-muted-foreground">Sem luz. Adicione uma (tocha, lanterna, visão no escuro) ou fixe aqui uma luz do mapa: ela acompanha o token.</p>}
+      {mine.map((l) => (
+        <div key={l.id} className="grid gap-1.5 rounded-md border p-2">
+          <LightFields l={l} set={(p) => setLight(l.id, p)} />
+          <div className="flex gap-1.5">
+            <Button variant="outline" size="sm" className="h-7 flex-1 text-xs" onClick={() => setLight(l.id, { tokenId: undefined, x: (token?.x ?? l.x) + scene.grid.size, y: token?.y ?? l.y })}>
+              Soltar no mapa
+            </Button>
+            <Button variant="ghost" size="sm" className="h-7 text-xs text-destructive" aria-label="Remover luz do token" onClick={() => mutate((s) => ({ ...s, lights: s.lights.filter((x) => x.id !== l.id) }))}>
+              <Trash2 />
+            </Button>
+          </div>
+        </div>
+      ))}
+      {free.length > 0 && (
+        <select
+          aria-label="Fixar uma luz do mapa neste token"
+          className="h-8 rounded-md border bg-background px-2 text-xs"
+          value=""
+          onChange={(e) => e.target.value && setLight(e.target.value, { tokenId })}
+        >
+          <option value="">Fixar uma luz do mapa…</option>
+          {free.map((l, i) => (
+            <option key={l.id} value={l.id}>
+              Luz {i + 1} · raio {l.radius}
+            </option>
+          ))}
+        </select>
+      )}
+    </Section>
+  )
+}
+
+/* =============================== Initiative =============================== */
+
+function rollFor(scene: VttScene, entry: InitiativeEntry): number {
+  const tok = entry.tokenId ? scene.tokens.find((t) => t.id === entry.tokenId) : undefined
+  const entity = useWorld.getState().entities.find((e) => e.id === (tok?.entityId ?? entry.entityId))
+  const doc = sheetOf(entity)
+  const ev = doc ? evaluateSheet(doc) : null
+  const formula = scene.initiative.formula
+  const usable = ev ? checkRoll(formula, ev)?.error === undefined : checkRoll(formula, evaluateSheet({ blocks: [] }))?.error === undefined
+  const rec = useRolls.getState().roll({ notation: usable ? formula : '1d20', label: `Iniciativa: ${entry.name}`, sheet: ev, silent: true, ...(doc ? { sheetId: doc.id, sheetName: entry.name } : {}) })
+  return rec?.total ?? 0
+}
+
+const sortEntries = (entries: InitiativeEntry[]): InitiativeEntry[] => [...entries].sort((a, b) => b.value - a.value || a.name.localeCompare(b.name, 'pt-BR'))
+
+export function InitiativePanel({ scene }: { scene: VttScene }): JSX.Element {
+  const mutate = useVtt((s) => s.mutate)
+  const selection = useVtt((s) => s.selection)
+  const entities = useWorld((s) => s.entities)
+  const [custom, setCustom] = useState('')
+  const ini = scene.initiative
+  const names = useMemo(() => new Map(entities.map((e) => [e.id, e.name])), [entities])
+  const nameOf = (e: InitiativeEntry): string => {
+    const tok = e.tokenId ? scene.tokens.find((t) => t.id === e.tokenId) : undefined
+    if (tok?.entityId && tok.linkMode === 'linked') return names.get(tok.entityId) ?? e.name
+    return tok?.name ?? e.name
+  }
+  const setIni = (p: Partial<VttScene['initiative']>, key?: string): void => mutate((s) => ({ ...s, initiative: { ...s.initiative, ...p } }), key)
+  const addTokens = (tokens: VttToken[]): void => {
+    const have = new Set(ini.entries.map((e) => e.tokenId))
+    const fresh = tokens.filter((t) => !have.has(t.id)).map((t) => ({ id: uid(), name: t.entityId && t.linkMode === 'linked' ? (names.get(t.entityId) ?? t.name) : t.name, tokenId: t.id, ...(t.entityId ? { entityId: t.entityId } : {}), value: 0, hidden: t.hidden }))
+    if (fresh.length) setIni({ entries: [...ini.entries, ...fresh] })
+  }
+  const next = (dir: 1 | -1): void => {
+    if (ini.entries.length === 0) return
+    let turn = ini.turn + dir
+    let round = ini.round
+    if (turn >= ini.entries.length) {
+      turn = 0
+      round += 1
+    } else if (turn < 0) {
+      turn = ini.entries.length - 1
+      round = Math.max(1, round - 1)
+    }
+    setIni({ turn, round })
+  }
+
+  return (
+    <div>
+      <Section title={`Rodada ${ini.round}`} actions={<Toggle checked={ini.visible} onChange={(on) => setIni({ visible: on })}>Jogadores veem</Toggle>}>
+        <div className="flex gap-1.5">
+          <Button variant="outline" size="sm" aria-label="Turno anterior" onClick={() => next(-1)} disabled={ini.entries.length === 0}>
+            <ChevronLeft />
+          </Button>
+          <Button size="sm" className="flex-1" onClick={() => next(1)} disabled={ini.entries.length === 0}>
+            Próximo turno <ChevronRight />
+          </Button>
+        </div>
+        <ol className="grid gap-1" aria-label="Ordem de iniciativa">
+          {ini.entries.map((e, i) => (
+            <li key={e.id} className={cn('flex items-center gap-1.5 rounded-md border px-1.5 py-1 text-sm', i === ini.turn && 'border-amber-500 bg-amber-500/10')}>
+              <NumField aria-label={`Iniciativa de ${nameOf(e)}`} className="h-7 w-12 px-1 text-center" value={e.value} onChange={(n) => setIni({ entries: ini.entries.map((x) => (x.id === e.id ? { ...x, value: n } : x)) }, `ini:${e.id}`)} />
+              <button type="button" className={cn('min-w-0 flex-1 truncate text-left', i === ini.turn && 'font-semibold')} onClick={() => e.tokenId && v().select({ tokens: [e.tokenId] })}>
+                {nameOf(e)}
+              </button>
+              <button type="button" aria-label={e.hidden ? `Mostrar ${nameOf(e)} aos jogadores` : `Esconder ${nameOf(e)} dos jogadores`} className="rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => setIni({ entries: ini.entries.map((x) => (x.id === e.id ? { ...x, hidden: !x.hidden } : x)) })}>
+                {e.hidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+              </button>
+              <button type="button" aria-label={`Rolar iniciativa de ${nameOf(e)}`} className="rounded p-1 text-muted-foreground hover:bg-accent" onClick={() => setIni({ entries: ini.entries.map((x) => (x.id === e.id ? { ...x, value: rollFor(scene, { ...e, name: nameOf(e) }) } : x)) })}>
+                <Dices className="size-3.5" />
+              </button>
+              <button type="button" aria-label={`Tirar ${nameOf(e)} da iniciativa`} className="rounded p-1 text-muted-foreground hover:text-destructive" onClick={() => setIni({ entries: ini.entries.filter((x) => x.id !== e.id), turn: Math.min(ini.turn, Math.max(0, ini.entries.length - 2)) })}>
+                <X className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ol>
+        {ini.entries.length === 0 && <p className="text-xs text-muted-foreground">Adicione os tokens da cena e role a iniciativa.</p>}
+        <div className="grid grid-cols-2 gap-1.5">
+          <Button variant="outline" size="sm" onClick={() => addTokens(scene.tokens)} disabled={scene.tokens.length === 0}>
+            <UserPlus /> Todos os tokens
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => addTokens(scene.tokens.filter((t) => selection.tokens.includes(t.id)))} disabled={selection.tokens.length === 0}>
+            <UserPlus /> Selecionados
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={ini.entries.length === 0}
+            onClick={() => {
+              const rolled = ini.entries.map((e) => ({ ...e, value: rollFor(scene, { ...e, name: nameOf(e) }) }))
+              setIni({ entries: sortEntries(rolled), turn: 0, round: 1 })
+              toast.success('Iniciativa rolada e ordenada.')
+            }}
+          >
+            <Dices /> Rolar todos
+          </Button>
+          <Button variant="outline" size="sm" disabled={ini.entries.length < 2} onClick={() => setIni({ entries: sortEntries(ini.entries), turn: 0 })}>
+            <ArrowDown /> Ordenar
+          </Button>
+        </div>
+        <div className="flex gap-1.5">
+          <Input aria-label="Combatente avulso" placeholder="Combatente avulso…" value={custom} className="h-8" onChange={(e) => setCustom(e.target.value)} onKeyDown={(e) => {
+            if (e.key === 'Enter' && custom.trim()) {
+              setIni({ entries: [...ini.entries, { id: uid(), name: custom.trim(), value: 0, hidden: false }] })
+              setCustom('')
+            }
+          }} />
+        </div>
+        <label className="grid gap-1">
+          <span className={label}>Fórmula (usa a ficha do token; sem ficha, 1d20)</span>
+          <Input aria-label="Fórmula de iniciativa" className="h-8 font-mono text-xs" value={ini.formula} onChange={(e) => setIni({ formula: e.target.value }, 'iniformula')} />
+        </label>
+        {ini.entries.length > 0 && (
+          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setIni({ entries: [], turn: 0, round: 1 })}>
+            <Trash2 /> Encerrar combate
+          </Button>
+        )}
+      </Section>
+    </div>
+  )
+}
+
+/* ================================ Soundboard ================================ */
+
+const KIND_LABEL: Record<SoundTrack['kind'], string> = { music: 'Música', ambience: 'Ambiente', effect: 'Efeito' }
+
+export function SoundPanel({ worldId }: { worldId: string }): JSX.Element {
+  const board = useVtt((s) => s.soundboard)
+  const loaded = useVtt((s) => s.soundLoaded)
+  const playing = useSound((s) => s.playing)
+  const master = useSound((s) => s.master)
+  useEffect(() => {
+    void v().loadSoundboard()
+  }, [])
+  const update = (id: string, p: Partial<SoundTrack>): void => v().updateSoundboard((b) => ({ ...b, tracks: b.tracks.map((t) => (t.id === id ? { ...t, ...p } : t)) }))
+
+  return (
+    <div>
+      <Section
+        title="Trilha sonora"
+        actions={
+          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={stopAll}>
+            <Square /> Parar tudo
+          </Button>
+        }
+      >
+        <label className="flex items-center gap-2 text-xs">
+          <Volume2 className="size-4 text-muted-foreground" />
+          <input type="range" aria-label="Volume geral" min={0} max={1} step={0.05} value={master} onChange={(e) => useSound.getState().setMaster(Number(e.target.value))} className="min-w-0 flex-1 accent-[hsl(var(--primary))]" />
+        </label>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={async () => {
+            try {
+              const paths = await window.api.vtt.pickAudio(worldId)
+              if (paths.length === 0) return
+              v().updateSoundboard((b) => ({
+                ...b,
+                tracks: [...b.tracks, ...paths.map((p) => ({ id: uid(), name: p.split('/').pop()!.replace(/\.[^.]+$/, '').replace(/-[0-9a-f]{6}$/, '').replace(/[-_]+/g, ' '), path: p, kind: 'ambience' as const, loop: true, volume: 0.8 }))]
+              }))
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : 'Não foi possível importar o áudio.')
+            }
+          }}
+        >
+          <Music /> Adicionar áudios
+        </Button>
+        {loaded && board.tracks.length === 0 && <p className="text-xs text-muted-foreground">Os arquivos são copiados para Arquivos (assets/audio) e tocam neste computador.</p>}
+        <ul className="grid gap-2">
+          {board.tracks.map((t) => {
+            const on = !!playing[t.id]
+            return (
+              <li key={t.id} className={cn('grid gap-1 rounded-md border p-2', on && 'border-primary bg-primary/5')}>
+                <div className="flex items-center gap-1.5">
+                  <Button size="icon" variant={on ? 'default' : 'outline'} className="size-7 shrink-0" aria-label={on ? `Parar ${t.name}` : `Tocar ${t.name}`} onClick={() => (on ? stopTrack(t.id) : playTrack(worldId, t))}>
+                    {on ? <Pause /> : <Play />}
+                  </Button>
+                  <input aria-label="Nome da faixa" value={t.name} maxLength={80} onChange={(e) => update(t.id, { name: e.target.value })} className="h-7 min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 text-sm hover:border-input focus:border-input" />
+                  <button type="button" aria-label={`Remover ${t.name}`} className="rounded p-1 text-muted-foreground hover:text-destructive" onClick={() => { stopTrack(t.id); v().updateSoundboard((b) => ({ ...b, tracks: b.tracks.filter((x) => x.id !== t.id) })) }}>
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-1.5 text-xs">
+                  <select aria-label={`Tipo de ${t.name}`} value={t.kind} onChange={(e) => update(t.id, { kind: e.target.value as SoundTrack['kind'], loop: e.target.value !== 'effect' })} className="h-6 rounded border bg-background px-1">
+                    {(['music', 'ambience', 'effect'] as const).map((k) => (
+                      <option key={k} value={k}>
+                        {KIND_LABEL[k]}
+                      </option>
+                    ))}
+                  </select>
+                  <button type="button" aria-pressed={t.loop} aria-label="Repetir" title="Repetir" onClick={() => update(t.id, { loop: !t.loop })} className={cn('rounded border p-0.5', t.loop ? 'border-primary text-primary' : 'text-muted-foreground')}>
+                    <Repeat className="size-3.5" />
+                  </button>
+                  <input type="range" aria-label={`Volume de ${t.name}`} min={0} max={1} step={0.05} value={t.volume} onChange={(e) => { update(t.id, { volume: Number(e.target.value) }); setTrackVolume(t.id, Number(e.target.value)) }} className="min-w-0 flex-1 accent-[hsl(var(--primary))]" />
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+        <p className="text-[11px] text-muted-foreground">Música toca uma por vez; ambientes se somam; efeitos podem se sobrepor.</p>
+      </Section>
+    </div>
+  )
+}
+
+export function LightPanel({ scene, lightId }: { scene: VttScene; lightId: string }): JSX.Element | null {
+  const mutate = useVtt((s) => s.mutate)
+  const entities = useWorld((s) => s.entities)
+  const l = scene.lights.find((x) => x.id === lightId)
+  if (!l) return null
+  const set = (p: Partial<VttLight>): void => mutate((s) => ({ ...s, lights: s.lights.map((x) => (x.id === lightId ? { ...x, ...p } : x)) }), `l:${lightId}`)
+  const emap = new Map(entities.map((e) => [e.id, e]))
+  const tokens = scene.tokens.map((t) => resolveToken(t, emap))
+  const owner = l.tokenId ? tokens.find((t) => t.id === l.tokenId) : undefined
+  return (
+    <Section title="Luz">
+      <LightFields l={l} set={set} />
+      <label className="grid gap-1">
+        <span className={label}>Fixar a um token</span>
+        <select
+          aria-label="Fixar a luz a um token"
+          className="h-8 rounded-md border bg-background px-2 text-sm"
+          value={l.tokenId ?? ''}
+          onChange={(e) => {
+            const t = tokens.find((x) => x.id === e.target.value)
+            if (t) set({ tokenId: t.id, x: t.x, y: t.y })
+            else set({ tokenId: undefined, x: (owner?.x ?? l.x) + scene.grid.size, y: owner?.y ?? l.y })
+          }}
+        >
+          <option value="">Solta no mapa</option>
+          {tokens.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+              {t.hidden ? ' (oculto)' : ''}
+            </option>
+          ))}
+        </select>
+        <span className="text-[11px] text-muted-foreground">{owner ? `Acompanha ${owner.name}. Também dá para clicar num token com a ferramenta Luz.` : 'Dica: com a ferramenta Luz (L), clique num token para criar uma luz já fixada nele.'}</span>
+      </label>
+      <Button variant="ghost" size="sm" className="text-destructive" onClick={() => { mutate((s) => ({ ...s, lights: s.lights.filter((x) => x.id !== lightId) })); v().select(NO_SELECTION) }}>
+        <Trash2 /> Excluir luz
+      </Button>
+    </Section>
+  )
+}
+
+export function WallPanel({ scene, wallId }: { scene: VttScene; wallId: string }): JSX.Element | null {
+  const mutate = useVtt((s) => s.mutate)
+  const w = scene.walls.find((x) => x.id === wallId)
+  if (!w) return null
+  const chain = connectedWalls(scene.walls, wallId)
+  return (
+    <Section title={w.door ? 'Porta' : 'Parede'}>
+      <Toggle checked={w.door} onChange={(on) => mutate((s) => ({ ...s, walls: s.walls.map((x) => (x.id === wallId ? { ...x, door: on, open: on && x.open } : x)) }))}>
+        É uma porta
+      </Toggle>
+      {w.door && (
+        <Toggle checked={w.open} onChange={(on) => mutate((s) => ({ ...s, walls: s.walls.map((x) => (x.id === wallId ? { ...x, open: on } : x)) }))}>
+          Aberta (a luz passa)
+        </Toggle>
+      )}
+      <p className="text-[11px] text-muted-foreground">{w.door ? 'Dois cliques na porta abrem ou fecham. ' : ''}Três cliques numa parede selecionam todos os trechos ligados a ela.</p>
+      {chain.length > 1 && (
+        <Button variant="outline" size="sm" onClick={() => v().select({ walls: chain })}>
+          Selecionar parede inteira ({chain.length} trechos)
+        </Button>
+      )}
+      <Button variant="ghost" size="sm" className="text-destructive" onClick={() => { mutate((s) => ({ ...s, walls: s.walls.filter((x) => x.id !== wallId) })); v().select(NO_SELECTION) }}>
+        <Trash2 /> {w.door ? 'Excluir porta' : 'Excluir parede'}
+      </Button>
+    </Section>
+  )
+}
+
+/** Several things selected at once (box selection, Shift+click, triple click on a wall). */
+export function SelectionPanel({ scene, selection }: { scene: VttScene; selection: VttSelection }): JSX.Element {
+  const mutate = useVtt((s) => s.mutate)
+  const doors = scene.walls.filter((w) => w.door && selection.walls.includes(w.id)).length
+  const walls = selection.walls.length - doors
+  const parts = [
+    selection.tokens.length && `${selection.tokens.length} token${selection.tokens.length === 1 ? '' : 's'}`,
+    walls && `${walls} parede${walls === 1 ? '' : 's'}`,
+    doors && `${doors} porta${doors === 1 ? '' : 's'}`,
+    selection.lights.length && `${selection.lights.length} luz${selection.lights.length === 1 ? '' : 'es'}`
+  ].filter(Boolean)
+  const ids = new Set(selection.tokens)
+  const allHidden = selection.tokens.length > 0 && scene.tokens.filter((t) => ids.has(t.id)).every((t) => t.hidden)
+  return (
+    <Section title="Seleção">
+      <p className="text-sm font-medium" data-selection-summary>
+        {parts.join(' · ')}
+      </p>
+      <p className="text-[11px] text-muted-foreground">Arraste qualquer item selecionado para mover tudo junto; setas movem uma célula; Shift+clique adiciona ou tira itens.</p>
+      {selection.tokens.length > 0 && (
+        <Button variant="outline" size="sm" onClick={() => mutate((s) => ({ ...s, tokens: s.tokens.map((t) => (ids.has(t.id) ? { ...t, hidden: !allHidden } : t)) }))}>
+          {allHidden ? <Eye /> : <EyeOff />} {allHidden ? 'Mostrar tokens aos jogadores' : 'Ocultar tokens dos jogadores'}
+        </Button>
+      )}
+      <Button variant="ghost" size="sm" className="text-destructive" onClick={deleteSelection}>
+        <Trash2 /> Excluir selecionados
+      </Button>
+    </Section>
+  )
+}

@@ -1,0 +1,110 @@
+import type { PlayersMessage, VttScene, VttView } from '@shared/types'
+import { resolveScene } from '@renderer/lib/vtt-tokens'
+import { useSheets } from '@renderer/store/sheets-store'
+import { useApp } from '@renderer/store/app-store'
+import { useVtt } from '@renderer/store/vtt-store'
+import { useWorld } from '@renderer/store/world-store'
+
+/* ---------------------------- players window sync ---------------------------- */
+
+/** What the players may see: hidden tokens and hidden initiative entries are removed here, in the GM window. */
+export function sceneForPlayers(raw: VttScene | null): VttScene | null {
+  if (!raw) return null
+  // linked tokens carry the live name, avatar, bars and conditions of their Wiki page / sheet
+  const scene = resolveScene(raw)
+  const hidden = new Set(scene.tokens.filter((t) => t.hidden).map((t) => t.id))
+  return {
+    ...scene,
+    tokens: scene.tokens.filter((t) => !t.hidden).map((t) => (t.showBars ? t : { ...t, bars: [] })),
+    // a hidden token's own light would give it away
+    lights: scene.lights.filter((l) => !l.tokenId || !hidden.has(l.tokenId)),
+    initiative: { ...scene.initiative, entries: scene.initiative.visible ? scene.initiative.entries.filter((e) => !e.hidden) : [] }
+  }
+}
+
+let gmView: VttView | null = null
+let sceneTimer: ReturnType<typeof setTimeout> | null = null
+let cameraFrame = 0
+
+function send(message: PlayersMessage): void {
+  if (useVtt.getState().playersOpen) window.api.vtt.broadcast(message)
+}
+
+/** Full scene for the players (throttled: dragging a token sends at most ~25 updates per second). */
+export function broadcastScene(now = false): void {
+  const flush = (): void => {
+    sceneTimer = null
+    const s = useVtt.getState()
+    if (!s.worldId) return
+    send({ type: 'scene', worldId: s.worldId, scene: sceneForPlayers(s.scene), blackout: s.blackout })
+    const view = s.followCamera ? gmView : (s.scene?.playersView ?? null)
+    if (view) send({ type: 'camera', view })
+  }
+  if (now) {
+    if (sceneTimer) clearTimeout(sceneTimer)
+    flush()
+  } else if (!sceneTimer) sceneTimer = setTimeout(flush, 40)
+}
+
+/** The GM camera moved (world rectangle on screen). Followed by the players when "Seguir minha câmera" is on. */
+export function setGmView(view: VttView): void {
+  gmView = view
+  if (!useVtt.getState().followCamera || !useVtt.getState().playersOpen) return
+  if (cameraFrame) return
+  cameraFrame = requestAnimationFrame(() => {
+    cameraFrame = 0
+    if (gmView) send({ type: 'camera', view: gmView })
+  })
+}
+
+export const getGmView = (): VttView | null => gmView
+
+/** Pins what the GM sees right now as the players' framing (and stops following the GM camera). */
+export function pinPlayersView(): boolean {
+  const s = useVtt.getState()
+  if (!gmView || !s.scene) return false
+  const view = gmView
+  s.mutate((sc) => ({ ...sc, playersView: view }))
+  s.setPlayers({ followCamera: false })
+  return true
+}
+
+export function sendPing(x: number, y: number, color: string): void {
+  send({ type: 'ping', x, y, color })
+}
+
+export function sendRuler(points: number[] | null, label: string): void {
+  send({ type: 'ruler', points, label })
+}
+
+// any change that players can see is pushed to their window
+useVtt.subscribe((s, prev) => {
+  if (s.scene !== prev.scene || s.blackout !== prev.blackout || s.followCamera !== prev.followCamera || (s.playersOpen && !prev.playersOpen) || s.worldId !== prev.worldId) broadcastScene()
+})
+// a linked token changes when its page (name, avatar) or its sheet (PV, conditions) changes
+useWorld.subscribe((s, prev) => {
+  if (s.entities !== prev.entities && useVtt.getState().scene?.tokens.some((t) => t.entityId)) broadcastScene()
+})
+useSheets.subscribe((s, prev) => {
+  if (s.docs !== prev.docs && useVtt.getState().scene?.tokens.some((t) => t.entityId)) broadcastScene()
+})
+
+// the players window opens (asks for a snapshot) or closes
+if (typeof window !== 'undefined' && window.api?.vtt && location.hash !== '#players') {
+  window.api.vtt.onPlayersEvent((event) => {
+    useVtt.setState({ playersOpen: event === 'joined' })
+    if (event === 'joined') broadcastScene(true)
+  })
+}
+
+/** Flow trigger: opens the scene in the VTT; the players window (if open) follows it. */
+export function activateVttScene(sceneId: string): void {
+  void useVtt
+    .getState()
+    .openScene(sceneId)
+    .then(() => {
+      useVtt.getState().setPlayers({ blackout: false })
+      broadcastScene(true)
+    })
+  useApp.getState().go('vtt')
+}

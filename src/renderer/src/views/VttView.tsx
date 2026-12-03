@@ -1,0 +1,351 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  Crosshair,
+  DoorClosed,
+  Eye,
+  Grid3x3,
+  Lightbulb,
+  Loader2,
+  Maximize2,
+  MonitorPlay,
+  MonitorX,
+  MousePointer2,
+  Music,
+  PaintBucket,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Redo2,
+  Ruler,
+  Search,
+  Settings2,
+  Square,
+  Swords,
+  Theater,
+  Undo2,
+  UserRound,
+  type LucideIcon
+} from 'lucide-react'
+import type { EntityType } from '@shared/types'
+import { Button } from '@renderer/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@renderer/components/ui/dialog'
+import { Input } from '@renderer/components/ui/input'
+import { EntityAvatar } from '@renderer/components/EntityAvatar'
+import { ActionsContextMenu } from '@renderer/components/ItemMenu'
+import { ReferenceDrawer } from '@renderer/components/ReferenceDrawer'
+import { VirtualList } from '@renderer/components/VirtualList'
+import { ENTITY_DRAG_TYPE, requestFit, VttCanvas } from '@renderer/components/vtt/VttCanvas'
+import { InitiativePanel, LightPanel, pickMap, ScenePanel, SelectionPanel, SoundPanel, TokenPanel, WallPanel } from '@renderer/components/vtt/panels'
+import { entitySearchText, matchesQuery } from '@renderer/lib/entity-meta'
+import { vttSceneActions } from '@renderer/lib/item-actions'
+import { cn } from '@renderer/lib/utils'
+import '@renderer/lib/vtt-sync'
+import { selectionSize, useVtt, type VttTool } from '@renderer/store/vtt-store'
+import { useWorld } from '@renderer/store/world-store'
+
+const TOOLS: Array<{ id: VttTool; label: string; key: string; icon: LucideIcon }> = [
+  { id: 'select', label: 'Selecionar e mover', key: 'V', icon: MousePointer2 },
+  { id: 'ruler', label: 'Régua', key: 'M', icon: Ruler },
+  { id: 'fog', label: 'Névoa de guerra', key: 'F', icon: PaintBucket },
+  { id: 'wall', label: 'Paredes', key: 'W', icon: Square },
+  { id: 'door', label: 'Portas', key: 'D', icon: DoorClosed },
+  { id: 'light', label: 'Luz', key: 'L', icon: Lightbulb },
+  { id: 'ping', label: 'Ping (ou Alt + clique)', key: 'P', icon: Crosshair }
+]
+
+function NewSceneDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }): JSX.Element {
+  const worldId = useWorld((s) => s.worldId)
+  const [name, setName] = useState('')
+  const [mode, setMode] = useState<'tactical' | 'theater'>('tactical')
+  const [map, setMap] = useState<{ mapPath: string; mapWidth: number; mapHeight: number } | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (open) {
+      setName('')
+      setMode('tactical')
+      setMap(null)
+      setBusy(false)
+    }
+  }, [open])
+  const create = async (): Promise<void> => {
+    if (!name.trim() || busy) return
+    setBusy(true)
+    const scene = await useVtt.getState().createScene({ name: name.trim(), mode, ...(map ?? {}) })
+    setBusy(false)
+    if (scene) onOpenChange(false)
+  }
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Nova cena</DialogTitle>
+          <DialogDescription>Cena tática (mapa, grade, tokens, névoa e luz) ou Teatro da Mente (cenário e retratos).</DialogDescription>
+        </DialogHeader>
+        <label className="grid gap-1.5">
+          <span className="text-sm font-medium">Nome</span>
+          <Input autoFocus value={name} maxLength={120} placeholder="Ex.: Emboscada na ponte" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void create()} />
+        </label>
+        <div role="radiogroup" aria-label="Tipo de cena" className="grid grid-cols-2 gap-2">
+          {(
+            [
+              ['tactical', Grid3x3, 'Tática', 'Mapa com grade e tokens'],
+              ['theater', Theater, 'Teatro da Mente', 'Cenário e retratos']
+            ] as const
+          ).map(([m, Icon, t, d]) => (
+            <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)} className={cn('flex items-start gap-2 rounded-md border p-2 text-left text-sm', mode === m ? 'border-primary bg-primary/10' : 'hover:bg-accent/60')}>
+              <Icon className="mt-0.5 size-4 text-primary" />
+              <span>
+                <span className="block font-medium">{t}</span>
+                <span className="block text-xs text-muted-foreground">{d}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+        {mode === 'tactical' && worldId && (
+          <Button variant="outline" onClick={async () => setMap((await pickMap(worldId)) ?? map)}>
+            <Grid3x3 /> {map ? `Mapa: ${map.mapWidth} × ${map.mapHeight} px` : 'Escolher imagem do mapa (opcional)'}
+          </Button>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancelar
+          </Button>
+          <Button disabled={!name.trim() || busy} onClick={() => void create()}>
+            {busy && <Loader2 className="animate-spin" />} Criar cena
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const PALETTE_FILTERS: Array<{ id: string; label: string; types: EntityType[] | null }> = [
+  { id: 'all', label: 'Todos', types: null },
+  { id: 'char', label: 'Personagens', types: ['character'] },
+  { id: 'crea', label: 'Criaturas', types: ['creature'] }
+]
+
+/** Wiki / Bestiário entities to drag onto the table. */
+function EntityPalette({ theater }: { theater: boolean }): JSX.Element {
+  const entities = useWorld((s) => s.entities)
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState('all')
+  const types = PALETTE_FILTERS.find((f) => f.id === filter)?.types ?? null
+  const list = useMemo(
+    () => entities.filter((e) => (types ? types.includes(e.type) : true) && (!query.trim() || matchesQuery(entitySearchText(e), query))).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+    [entities, types, query]
+  )
+  return (
+    <section aria-label="Entidades para a mesa" className="flex min-h-0 flex-1 flex-col border-t">
+      <div className="grid gap-1.5 p-2">
+        <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{theater ? 'Arraste para o palco' : 'Arraste para o mapa'}</h2>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input aria-label="Buscar entidades" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar na Wiki…" className="h-8 w-full rounded-md border border-input bg-background pl-7 pr-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+        </div>
+        <div className="flex gap-1">
+          {PALETTE_FILTERS.map((f) => (
+            <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)} className={cn('rounded-full border px-2 py-0.5 text-[11px]', filter === f.id ? 'bg-accent font-medium' : 'text-muted-foreground')}>
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <VirtualList
+        className="min-h-0 flex-1 px-2 pb-2"
+        items={list}
+        rowHeight={38}
+        getKey={(e) => e.id}
+        renderRow={(e) => (
+          <div
+            draggable
+            data-entity={e.id}
+            onDragStart={(ev) => {
+              ev.dataTransfer.setData(ENTITY_DRAG_TYPE, e.id)
+              ev.dataTransfer.effectAllowed = 'copy'
+            }}
+            title="Arraste para a mesa"
+            className="flex h-[36px] cursor-grab items-center gap-2 rounded-md px-1.5 text-sm hover:bg-accent/60 active:cursor-grabbing"
+          >
+            <EntityAvatar entity={e} className="size-7 rounded-full" />
+            <span className="min-w-0 flex-1 truncate">{e.name}</span>
+            {e.linkedSheetId && <span className="text-[10px] text-muted-foreground">ficha</span>}
+          </div>
+        )}
+      />
+    </section>
+  )
+}
+
+type Tab = 'scene' | 'token' | 'initiative' | 'sound'
+
+export function VttView(): JSX.Element {
+  const worldId = useWorld((s) => s.worldId)
+  const index = useVtt((s) => s.index)
+  const indexLoaded = useVtt((s) => s.indexLoaded)
+  const activeId = useVtt((s) => s.activeSceneId)
+  const scene = useVtt((s) => s.scene)
+  const loading = useVtt((s) => s.loading)
+  const tool = useVtt((s) => s.tool)
+  const selection = useVtt((s) => s.selection)
+  const canUndo = useVtt((s) => s.past.length > 0)
+  const canRedo = useVtt((s) => s.future.length > 0)
+  const playersOpen = useVtt((s) => s.playersOpen)
+  const followCamera = useVtt((s) => s.followCamera)
+  const blackout = useVtt((s) => s.blackout)
+  const [newOpen, setNewOpen] = useState(false)
+  const [listOpen, setListOpen] = useState(true)
+  const [tab, setTab] = useState<Tab>('scene')
+  const [drawerId, setDrawerId] = useState<string | null>(null)
+  const v = useVtt.getState
+
+  // selecting a token shows its panel
+  useEffect(() => {
+    if (selectionSize(selection) > 0) setTab('token')
+  }, [selection])
+
+  const tabs: Array<{ id: Tab; label: string; icon: LucideIcon }> = [
+    { id: 'scene', label: 'Cena', icon: Settings2 },
+    { id: 'token', label: 'Seleção', icon: UserRound },
+    { id: 'initiative', label: 'Iniciativa', icon: Swords },
+    { id: 'sound', label: 'Sons', icon: Music }
+  ]
+
+  return (
+    <div className="flex h-full">
+      {listOpen && (
+        <aside className="flex w-60 shrink-0 flex-col border-r">
+          <section aria-label="Lista de cenas" className="flex max-h-[45%] flex-col">
+            <div className="grid gap-2 border-b p-3">
+              <h1 className="text-xl font-bold">Mesa virtual</h1>
+              <Button size="sm" onClick={() => setNewOpen(true)}>
+                <Plus /> Nova cena
+              </Button>
+            </div>
+            <ul className="min-h-0 overflow-y-auto p-2">
+              {indexLoaded && index.length === 0 && <li className="px-2 py-4 text-center text-sm text-muted-foreground">Nenhuma cena ainda.</li>}
+              {index.map((m) => (
+                <ActionsContextMenu key={m.id} title={m.name} actions={vttSceneActions(m)}>
+                  <li className="rounded-md data-[state=open]:bg-accent/60">
+                    <button
+                      onClick={() => void v().openScene(m.id)}
+                      aria-current={m.id === activeId ? 'true' : undefined}
+                      className={cn('flex w-full items-center gap-2 rounded-md p-2 text-left hover:bg-accent/60', m.id === activeId && 'bg-accent')}
+                    >
+                      {m.mode === 'theater' ? <Theater className="size-4 shrink-0 text-muted-foreground" /> : <Grid3x3 className="size-4 shrink-0 text-muted-foreground" />}
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium">{m.name}</span>
+                        <span className="block text-[11px] text-muted-foreground">{m.mode === 'theater' ? 'Teatro da Mente' : `${m.tokenCount} token(s)`}</span>
+                      </span>
+                    </button>
+                  </li>
+                </ActionsContextMenu>
+              ))}
+            </ul>
+          </section>
+          <EntityPalette theater={scene?.mode === 'theater'} />
+        </aside>
+      )}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div role="toolbar" aria-label="Ferramentas da mesa" className="flex flex-wrap items-center gap-1.5 border-b px-2 py-1.5">
+          <Button variant="ghost" size="icon" aria-label={listOpen ? 'Ocultar cenas' : 'Mostrar cenas'} onClick={() => setListOpen((o) => !o)}>
+            {listOpen ? <PanelLeftClose /> : <PanelLeftOpen />}
+          </Button>
+          {scene && scene.mode === 'tactical' && (
+            <>
+              <div role="radiogroup" aria-label="Ferramenta" className="flex rounded-md border p-0.5">
+                {TOOLS.map((t) => (
+                  <button key={t.id} type="button" role="radio" aria-checked={tool === t.id} aria-label={t.label} title={`${t.label} (${t.key})`} onClick={() => v().setTool(t.id)} className={cn('rounded p-1.5 [&_svg]:size-4', tool === t.id ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>
+                    <t.icon />
+                  </button>
+                ))}
+              </div>
+              <Button variant="ghost" size="icon" aria-label="Desfazer" title="Desfazer (Ctrl+Z)" disabled={!canUndo} onClick={() => v().undo()}>
+                <Undo2 />
+              </Button>
+              <Button variant="ghost" size="icon" aria-label="Refazer" title="Refazer (Ctrl+Y)" disabled={!canRedo} onClick={() => v().redo()}>
+                <Redo2 />
+              </Button>
+              <Button variant="ghost" size="icon" aria-label="Enquadrar mapa" title="Enquadrar mapa" onClick={() => requestFit()}>
+                <Maximize2 />
+              </Button>
+            </>
+          )}
+          <span className="ml-auto" />
+          {playersOpen ? (
+            <>
+              <label className="flex items-center gap-1.5 text-xs" title="Os jogadores veem o mesmo enquadramento que você">
+                <input type="checkbox" title="Shift+Espaço" checked={followCamera} onChange={(e) => v().setPlayers({ followCamera: e.target.checked })} className="accent-[hsl(var(--primary))]" />
+                Seguir minha câmera
+              </label>
+              <Button size="sm" variant={blackout ? 'default' : 'outline'} aria-pressed={blackout} onClick={() => v().setPlayers({ blackout: !blackout })} title="Escurece a tela dos jogadores (pausa, troca de cena)">
+                <Eye /> {blackout ? 'Mostrar tela' : 'Tela preta'}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => void window.api.vtt.closePlayers()}>
+                <MonitorX /> Fechar janela dos jogadores
+              </Button>
+            </>
+          ) : (
+            <Button size="sm" onClick={() => void window.api.vtt.openPlayers()} title="Abre uma janela limpa para arrastar até a TV, o projetor ou compartilhar no Discord">
+              <MonitorPlay /> Janela dos jogadores
+            </Button>
+          )}
+        </div>
+        <div className="relative min-h-0 flex-1">
+          {scene && worldId ? (
+            <VttCanvas key={scene.id} worldId={worldId} scene={scene} onOpenEntity={setDrawerId} />
+          ) : loading || !indexLoaded ? (
+            <div className="flex h-full items-center justify-center text-muted-foreground">
+              <Loader2 className="size-6 animate-spin" />
+            </div>
+          ) : (
+            <div className="tactical-grid flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-muted-foreground">
+              <Grid3x3 className="size-10" />
+              <p className="max-w-md">Mesa para jogo presencial: mapa com grade, tokens da Wiki e do Bestiário, névoa, paredes e luz, iniciativa e sons. A janela dos jogadores vai para a TV ou o projetor.</p>
+              <Button onClick={() => setNewOpen(true)}>
+                <Plus /> Nova cena
+              </Button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {drawerId ? (
+        <ReferenceDrawer entityId={drawerId} onNavigate={setDrawerId} onClose={() => setDrawerId(null)} className="w-80 shrink-0 border-l" />
+      ) : (
+        scene &&
+        worldId && (
+          <aside aria-label="Painel da mesa" className="flex w-80 shrink-0 flex-col border-l">
+            <div role="tablist" aria-label="Painéis" className="flex border-b">
+              {tabs.map((t) => (
+                <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={cn('flex flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] [&_svg]:size-4', tab === t.id ? 'border-b-2 border-primary font-medium text-foreground' : 'text-muted-foreground hover:bg-accent/40')}>
+                  <t.icon />
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {tab === 'scene' && <ScenePanel worldId={worldId} scene={scene} />}
+              {tab === 'token' &&
+                (selectionSize(selection) > 1 ? (
+                  <SelectionPanel scene={scene} selection={selection} />
+                ) : selection.tokens.length === 1 ? (
+                  <TokenPanel scene={scene} tokenId={selection.tokens[0]} onOpenEntity={setDrawerId} />
+                ) : selection.lights.length === 1 ? (
+                  <LightPanel scene={scene} lightId={selection.lights[0]} />
+                ) : selection.walls.length === 1 ? (
+                  <WallPanel scene={scene} wallId={selection.walls[0]} />
+                ) : (
+                  <p className="p-4 text-sm text-muted-foreground">Clique num token, parede, porta ou luz para editar; arraste no vazio para selecionar vários. O botão do meio do mouse move a câmera. Arraste entidades da lista à esquerda para criar tokens.</p>
+                ))}
+              {tab === 'initiative' && <InitiativePanel scene={scene} />}
+              {tab === 'sound' && <SoundPanel worldId={worldId} />}
+            </div>
+          </aside>
+        )
+      )}
+      <NewSceneDialog open={newOpen} onOpenChange={setNewOpen} />
+    </div>
+  )
+}

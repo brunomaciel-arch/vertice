@@ -1,0 +1,506 @@
+import { forwardRef, memo, useEffect, useMemo, useRef } from 'react'
+import type { FogOp, VttScene, VttToken } from '@shared/types'
+import { framedImgStyle } from '@renderer/lib/framing'
+import { hexAt, hexCenter, hexHeight, lightPosition, visibilityPolygon } from '@renderer/lib/vtt-geometry'
+import { assetUrl, cn } from '@renderer/lib/utils'
+
+/*
+ * Tactical stage shared by the GM window and the players window. Layers, bottom to top:
+ *   map image (world transform) → grid (canvas) → tokens (world transform) → darkness + fog (canvas) → SVG overlay
+ * The GM sees fog and darkness translucent; the players see them opaque.
+ */
+
+export interface Camera {
+  x: number
+  y: number
+  z: number
+}
+
+export interface Ping {
+  id: string
+  x: number
+  y: number
+  color: string
+}
+
+interface Props {
+  worldId: string
+  scene: VttScene
+  viewer: 'gm' | 'players'
+  cam: Camera
+  size: { w: number; h: number }
+  selectedTokens?: string[]
+  currentTokenId?: string | null
+  draftFog?: FogOp | null
+  ruler?: { points: number[]; label: string } | null
+  pings?: Ping[]
+  /** GM: show walls, doors and light sources. */
+  showEditing?: boolean
+  selectedWalls?: string[]
+  selectedLights?: string[]
+  /** Box selection in map pixels: x0, y0, x1, y1. */
+  selectionBox?: number[] | null
+  draftWall?: number[] | null
+  onTokenPointerDown?: (e: React.PointerEvent, token: VttToken) => void
+  onTokenDoubleClick?: (token: VttToken) => void
+  children?: React.ReactNode
+}
+
+const FOG_COLOR = '#05070c'
+
+function drawFog(ctx: CanvasRenderingContext2D, ops: FogOp[], extra: FogOp | null | undefined, cam: Camera, w: number, h: number): void {
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.globalCompositeOperation = 'source-over'
+  ctx.clearRect(0, 0, w, h)
+  ctx.fillStyle = FOG_COLOR
+  ctx.fillRect(0, 0, w, h)
+  ctx.setTransform(cam.z, 0, 0, cam.z, cam.x, cam.y)
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  for (const op of extra ? [...ops, extra] : ops) {
+    ctx.globalCompositeOperation = op.op === 'reveal' ? 'destination-out' : 'source-over'
+    ctx.fillStyle = FOG_COLOR
+    ctx.strokeStyle = FOG_COLOR
+    if (op.shape === 'rect') {
+      const [x0, y0, x1, y1] = op.points
+      ctx.fillRect(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0))
+    } else {
+      ctx.lineWidth = op.radius * 2
+      ctx.beginPath()
+      ctx.moveTo(op.points[0], op.points[1])
+      if (op.points.length === 2) ctx.lineTo(op.points[0] + 0.01, op.points[1])
+      for (let i = 2; i < op.points.length; i += 2) ctx.lineTo(op.points[i], op.points[i + 1])
+      ctx.stroke()
+    }
+  }
+  ctx.globalCompositeOperation = 'source-over'
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+}
+
+function drawDarkness(ctx: CanvasRenderingContext2D, darkness: number, lights: Array<{ x: number; y: number; r: number; poly: number[] }>, cam: Camera, w: number, h: number): void {
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.globalCompositeOperation = 'source-over'
+  ctx.clearRect(0, 0, w, h)
+  ctx.fillStyle = `rgba(0,0,0,${darkness})`
+  ctx.fillRect(0, 0, w, h)
+  ctx.setTransform(cam.z, 0, 0, cam.z, cam.x, cam.y)
+  ctx.globalCompositeOperation = 'destination-out'
+  for (const l of lights) {
+    if (l.poly.length < 6) continue
+    const g = ctx.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.r)
+    g.addColorStop(0, 'rgba(0,0,0,1)')
+    g.addColorStop(0.6, 'rgba(0,0,0,0.95)')
+    g.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = g
+    ctx.beginPath()
+    ctx.moveTo(l.poly[0], l.poly[1])
+    for (let i = 2; i < l.poly.length; i += 2) ctx.lineTo(l.poly[i], l.poly[i + 1])
+    ctx.closePath()
+    ctx.fill()
+  }
+  ctx.globalCompositeOperation = 'source-over'
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+}
+
+function drawGrid(ctx: CanvasRenderingContext2D, scene: VttScene, cam: Camera, w: number, h: number): void {
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, w, h)
+  const g = scene.grid
+  if (g.type === 'none' || g.size * cam.z < 6) return
+  const x0 = -cam.x / cam.z
+  const y0 = -cam.y / cam.z
+  const x1 = x0 + w / cam.z
+  const y1 = y0 + h / cam.z
+  // the grid covers the map (or the visible area when there is no map)
+  const bx0 = scene.mapWidth > 0 ? Math.max(x0, 0) : x0
+  const by0 = scene.mapHeight > 0 ? Math.max(y0, 0) : y0
+  const bx1 = scene.mapWidth > 0 ? Math.min(x1, scene.mapWidth) : x1
+  const by1 = scene.mapHeight > 0 ? Math.min(y1, scene.mapHeight) : y1
+  if (bx1 <= bx0 || by1 <= by0) return
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(bx0 * cam.z + cam.x, by0 * cam.z + cam.y, (bx1 - bx0) * cam.z, (by1 - by0) * cam.z)
+  ctx.clip()
+  ctx.setTransform(cam.z, 0, 0, cam.z, cam.x, cam.y)
+  ctx.strokeStyle = g.color
+  ctx.globalAlpha = g.opacity
+  ctx.lineWidth = 1 / cam.z
+  ctx.beginPath()
+  if (g.type === 'square') {
+    const s = g.size
+    for (let x = g.offsetX + Math.floor((bx0 - g.offsetX) / s) * s; x <= bx1; x += s) {
+      ctx.moveTo(x, by0)
+      ctx.lineTo(x, by1)
+    }
+    for (let y = g.offsetY + Math.floor((by0 - g.offsetY) / s) * s; y <= by1; y += s) {
+      ctx.moveTo(bx0, y)
+      ctx.lineTo(bx1, y)
+    }
+  } else {
+    const r = g.size / Math.sqrt(3)
+    const [c0, r0] = hexAt(g, bx0, by0)
+    const [c1, r1] = hexAt(g, bx1, by1)
+    if ((c1 - c0 + 3) * (r1 - r0 + 3) < 40000) {
+      for (let row = r0 - 1; row <= r1 + 1; row++)
+        for (let col = c0 - 1; col <= c1 + 1; col++) {
+          const [cx, cy] = hexCenter(g, col, row)
+          for (let k = 0; k < 6; k++) {
+            const a = (Math.PI / 180) * (60 * k - 90)
+            const px = cx + r * Math.cos(a)
+            const py = cy + r * Math.sin(a)
+            if (k === 0) ctx.moveTo(px, py)
+            else ctx.lineTo(px, py)
+          }
+          ctx.closePath()
+        }
+    }
+    void hexHeight
+  }
+  ctx.stroke()
+  ctx.restore()
+}
+
+const TokenView = memo(function TokenView({
+  worldId,
+  t,
+  cell,
+  role,
+  selected,
+  current,
+  onPointerDown,
+  onDoubleClick
+}: {
+  worldId: string
+  t: VttToken
+  cell: number
+  role: 'gm' | 'players'
+  selected: boolean
+  current: boolean
+  onPointerDown?: (e: React.PointerEvent, token: VttToken) => void
+  onDoubleClick?: (token: VttToken) => void
+}): JSX.Element {
+  const d = t.size * cell
+  const initials = t.name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0] ?? '')
+    .join('')
+    .toUpperCase()
+  return (
+    <div
+      data-token={t.id}
+      aria-label={`Token ${t.name}`}
+      onPointerDown={onPointerDown ? (e) => onPointerDown(e, t) : undefined}
+      onDoubleClick={onDoubleClick ? () => onDoubleClick(t) : undefined}
+      className={cn('absolute', role === 'gm' && 'cursor-grab active:cursor-grabbing', t.hidden && 'opacity-50')}
+      style={{ left: t.x - d / 2, top: t.y - d / 2, width: d, height: d }}
+    >
+      <div
+        className={cn('relative h-full w-full overflow-hidden rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.6)]', t.hidden && 'outline-dashed')}
+        style={{ border: `${Math.max(2, d * 0.06)}px solid ${t.color}`, background: t.color, outlineColor: t.hidden ? '#fff' : undefined }}
+      >
+        {t.imagePath ? (
+          <img src={assetUrl(worldId, t.imagePath)} alt="" draggable={false} className="pointer-events-none block" style={framedImgStyle(t.framing)} />
+        ) : (
+          <span className="flex h-full w-full items-center justify-center font-bold text-white" style={{ fontSize: d * 0.36, textShadow: '0 1px 2px rgba(0,0,0,0.7)' }}>
+            {initials}
+          </span>
+        )}
+      </div>
+      {(selected || current) && (
+        <div className={cn('pointer-events-none absolute rounded-full', current ? 'animate-pulse' : '')} style={{ inset: -d * 0.08, border: `${Math.max(2, d * 0.05)}px solid ${current ? '#ffd166' : 'hsl(var(--primary))'}` }} />
+      )}
+      {t.showBars && t.bars.length > 0 && (
+        <div className="pointer-events-none absolute left-[5%] right-[5%] grid" style={{ top: -d * 0.16 * t.bars.length - 2, gap: d * 0.02 }}>
+          {t.bars.map((b, i) => {
+            const pct = b.max > 0 ? Math.min(100, Math.max(0, (b.current / b.max) * 100)) : 0
+            return (
+              <div key={i} className="overflow-hidden rounded-full bg-black/70" style={{ height: d * 0.12 }} title={`${b.name}: ${b.current}/${b.max}`}>
+                <div className="h-full" style={{ width: `${pct}%`, background: b.color }} />
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {t.conditions.length > 0 && (
+        <div className="pointer-events-none absolute flex flex-wrap justify-end" style={{ right: -d * 0.1, bottom: -d * 0.05, maxWidth: d * 1.2, gap: d * 0.02 }}>
+          {t.conditions.slice(0, 4).map((c) => (
+            <span key={c} className="rounded bg-amber-500 px-[0.3em] font-bold leading-tight text-black" style={{ fontSize: Math.max(5, d * 0.14) }} title={c}>
+              {c.slice(0, 3)}
+            </span>
+          ))}
+        </div>
+      )}
+      <span
+        className="pointer-events-none absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-black/70 px-[0.4em] text-white"
+        style={{ top: d + 2, fontSize: Math.max(6, d * 0.18) }}
+      >
+        {t.name}
+      </span>
+    </div>
+  )
+})
+
+export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<HTMLDivElement>>(function VttStage(
+  {
+    worldId,
+    scene,
+    viewer: role,
+    cam,
+    size,
+    selectedTokens,
+    currentTokenId,
+    draftFog,
+    ruler,
+    pings,
+    showEditing,
+    selectedWalls,
+    selectedLights,
+    selectionBox,
+    draftWall,
+    onTokenPointerDown,
+    onTokenDoubleClick,
+    children,
+    className,
+    ...rest
+  },
+  ref
+) {
+  const gridRef = useRef<HTMLCanvasElement>(null)
+  const overlayRef = useRef<HTMLCanvasElement>(null)
+  const fogBuf = useRef<HTMLCanvasElement | null>(null)
+  const darkBuf = useRef<HTMLCanvasElement | null>(null)
+  const cell = scene.grid.size
+  const sel = useMemo(() => new Set(selectedTokens ?? []), [selectedTokens])
+  const selWalls = useMemo(() => new Set(selectedWalls ?? []), [selectedWalls])
+  const selLights = useMemo(() => new Set(selectedLights ?? []), [selectedLights])
+  const tokenMap = useMemo(() => new Map(scene.tokens.map((t) => [t.id, t])), [scene.tokens])
+
+  // light sources (attached lights follow their token); visibility polygons only change with walls/lights/tokens
+  const lights = useMemo(() => {
+    if (!scene.lighting.enabled) return []
+    const out: Array<{ x: number; y: number; r: number; poly: number[] }> = []
+    for (const l of scene.lights) {
+      const p = lightPosition(l, tokenMap)
+      if (!p) continue
+      const r = l.radius * cell
+      out.push({ x: p[0], y: p[1], r, poly: visibilityPolygon(p[0], p[1], r, scene.walls) })
+    }
+    return out
+  }, [scene.lighting.enabled, scene.lights, tokenMap, scene.walls, cell])
+
+  useEffect(() => {
+    const dpr = window.devicePixelRatio || 1
+    const w = Math.max(1, Math.round(size.w * dpr))
+    const h = Math.max(1, Math.round(size.h * dpr))
+    const dcam = { x: cam.x * dpr, y: cam.y * dpr, z: cam.z * dpr }
+    const grid = gridRef.current
+    if (grid) {
+      if (grid.width !== w || grid.height !== h) {
+        grid.width = w
+        grid.height = h
+      }
+      const ctx = grid.getContext('2d')
+      if (ctx) drawGrid(ctx, scene, dcam, w, h)
+    }
+    const over = overlayRef.current
+    if (!over) return
+    if (over.width !== w || over.height !== h) {
+      over.width = w
+      over.height = h
+    }
+    const ctx = over.getContext('2d')
+    if (!ctx) return
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, w, h)
+    const buf = (r: React.MutableRefObject<HTMLCanvasElement | null>): CanvasRenderingContext2D | null => {
+      if (!r.current) r.current = document.createElement('canvas')
+      if (r.current.width !== w || r.current.height !== h) {
+        r.current.width = w
+        r.current.height = h
+      }
+      return r.current.getContext('2d')
+    }
+    if (scene.lighting.enabled) {
+      const dctx = buf(darkBuf)
+      if (dctx) {
+        drawDarkness(dctx, scene.lighting.darkness, lights, dcam, w, h)
+        ctx.globalAlpha = role === 'gm' ? 0.5 : 1
+        ctx.drawImage(darkBuf.current!, 0, 0)
+      }
+    }
+    if (scene.fog.enabled) {
+      const fctx = buf(fogBuf)
+      if (fctx) {
+        drawFog(fctx, scene.fog.ops, draftFog, dcam, w, h)
+        ctx.globalAlpha = role === 'gm' ? 0.55 : 1
+        ctx.drawImage(fogBuf.current!, 0, 0)
+      }
+    }
+    ctx.globalAlpha = 1
+  }, [scene, cam, size, role, lights, draftFog])
+
+  const world = { transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`, transformOrigin: '0 0' }
+  const toScreen = (x: number, y: number): [number, number] => [x * cam.z + cam.x, y * cam.z + cam.y]
+
+  return (
+    <div ref={ref} className={cn('relative h-full w-full touch-none select-none overflow-hidden bg-[#0b0d12]', className)} {...rest}>
+      <div className="pointer-events-none absolute left-0 top-0" style={world}>
+        {scene.mapPath && scene.mapWidth > 0 && <img src={assetUrl(worldId, scene.mapPath)} alt="" draggable={false} className="block max-w-none" style={{ width: scene.mapWidth, height: scene.mapHeight }} />}
+      </div>
+      <canvas ref={gridRef} className="pointer-events-none absolute inset-0 h-full w-full" />
+      <div className="absolute left-0 top-0" style={world}>
+        {scene.tokens.map((t) => (
+          <TokenView key={t.id} worldId={worldId} t={t} cell={cell} role={role} selected={sel.has(t.id)} current={t.id === currentTokenId} onPointerDown={onTokenPointerDown} onDoubleClick={onTokenDoubleClick} />
+        ))}
+      </div>
+      <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full" />
+      <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
+        {showEditing &&
+          scene.walls.map((wl) => {
+            const [ax, ay] = toScreen(wl.c[0], wl.c[1])
+            const [bx, by] = toScreen(wl.c[2], wl.c[3])
+            const color = wl.door ? (wl.open ? '#06d6a0' : '#f4a261') : '#ef476f'
+            const on = selWalls.has(wl.id)
+            return (
+              <g key={wl.id} data-wall={wl.id} data-selected={on || undefined}>
+                {on && <line x1={ax} y1={ay} x2={bx} y2={by} stroke="#ffffff" strokeWidth={7} strokeLinecap="round" strokeOpacity={0.9} />}
+                <line x1={ax} y1={ay} x2={bx} y2={by} stroke={color} strokeWidth={3} strokeDasharray={wl.door && wl.open ? '6 4' : undefined} strokeLinecap="round" />
+                {wl.door && <circle cx={(ax + bx) / 2} cy={(ay + by) / 2} r={on ? 9 : 7} fill={color} stroke={on ? '#fff' : '#000'} strokeWidth={on ? 2.5 : 1} data-door={wl.id} />}
+              </g>
+            )
+          })}
+        {showEditing &&
+          scene.lights.map((l) => {
+            const p = lightPosition(l, tokenMap)
+            if (!p) return null
+            const [x, y] = toScreen(p[0], p[1])
+            const on = selLights.has(l.id)
+            const ring = <circle cx={x} cy={y} r={l.radius * cell * cam.z} fill={l.color} fillOpacity={0.06} stroke={l.color} strokeOpacity={0.5} strokeDasharray={l.tokenId ? '2 6' : '4 4'} />
+            if (l.tokenId) {
+              // attached: a small bulb on the token's rim (the token itself is what you click)
+              const t = tokenMap.get(l.tokenId)!
+              const off = (t.size * cell * cam.z) / 2 * 0.72
+              return (
+                <g key={l.id} data-light={l.id} data-attached>
+                  {ring}
+                  <circle cx={x - off} cy={y - off} r={5} fill={l.color} stroke="#000" strokeWidth={1.5} />
+                </g>
+              )
+            }
+            // free: a large, clearly clickable handle (hit radius is 16 px in VttCanvas)
+            return (
+              <g key={l.id} data-light={l.id} data-selected={on || undefined}>
+                {ring}
+                <circle cx={x} cy={y} r={14} fill={l.color} fillOpacity={on ? 0.35 : 0.2} stroke={on ? '#fff' : l.color} strokeOpacity={on ? 1 : 0.7} strokeWidth={on ? 2.5 : 1.5} />
+                <circle cx={x} cy={y} r={6} fill={l.color} stroke="#000" strokeWidth={1.5} />
+              </g>
+            )
+          })}
+        {selectionBox && (() => {
+          const [ax, ay] = toScreen(selectionBox[0], selectionBox[1])
+          const [bx, by] = toScreen(selectionBox[2], selectionBox[3])
+          return <rect data-selection-box x={Math.min(ax, bx)} y={Math.min(ay, by)} width={Math.abs(bx - ax)} height={Math.abs(by - ay)} fill="hsl(var(--primary) / 0.12)" stroke="hsl(var(--primary))" strokeWidth={1.5} strokeDasharray="5 3" />
+        })()}
+        {draftWall && draftWall.length >= 4 && (
+          <polyline points={draftWall.map((v, i) => (i % 2 === 0 ? v * cam.z + cam.x : v * cam.z + cam.y)).join(' ')} fill="none" stroke="#ef476f" strokeWidth={3} strokeDasharray="6 4" />
+        )}
+        {draftFog && draftFog.shape === 'rect' && (() => {
+          const [ax, ay] = toScreen(draftFog.points[0], draftFog.points[1])
+          const [bx, by] = toScreen(draftFog.points[2], draftFog.points[3])
+          return <rect x={Math.min(ax, bx)} y={Math.min(ay, by)} width={Math.abs(bx - ax)} height={Math.abs(by - ay)} fill="none" stroke={draftFog.op === 'reveal' ? '#06d6a0' : '#ef476f'} strokeWidth={2} strokeDasharray="6 4" />
+        })()}
+        {ruler && ruler.points.length >= 4 && (
+          <g>
+            <polyline points={ruler.points.map((v, i) => (i % 2 === 0 ? v * cam.z + cam.x : v * cam.z + cam.y)).join(' ')} fill="none" stroke="#ffd166" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+            {(() => {
+              const n = ruler.points.length
+              const [x, y] = toScreen(ruler.points[n - 2], ruler.points[n - 1])
+              return (
+                <g>
+                  <rect x={x + 10} y={y - 30} width={ruler.label.length * 8 + 16} height={24} rx={6} fill="rgba(0,0,0,0.8)" />
+                  <text x={x + 18} y={y - 13} fill="#ffd166" fontSize={14} fontWeight={700} data-ruler-label>
+                    {ruler.label}
+                  </text>
+                </g>
+              )
+            })()}
+          </g>
+        )}
+        {pings?.map((p) => {
+          const [x, y] = toScreen(p.x, p.y)
+          return (
+            <g key={p.id} data-ping>
+              <circle cx={x} cy={y} r={10} fill="none" stroke={p.color} strokeWidth={4}>
+                <animate attributeName="r" from="8" to="70" dur="1.2s" repeatCount="2" />
+                <animate attributeName="opacity" from="1" to="0" dur="1.2s" repeatCount="2" />
+              </circle>
+              <circle cx={x} cy={y} r={6} fill={p.color} />
+            </g>
+          )
+        })}
+      </svg>
+      {children}
+    </div>
+  )
+})
+
+/** Theater of the mind: backdrop + portraits + caption. */
+export function TheaterStage({
+  worldId,
+  scene,
+  viewer: role,
+  onPortraitClick,
+  className
+}: {
+  worldId: string
+  scene: VttScene
+  viewer: 'gm' | 'players'
+  onPortraitClick?: (id: string) => void
+  className?: string
+}): JSX.Element {
+  const th = scene.theater
+  return (
+    <div className={cn('relative h-full w-full overflow-hidden bg-[#07080c]', className)}>
+      {th.backgroundPath ? (
+        <img src={assetUrl(worldId, th.backgroundPath)} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
+      ) : (
+        role === 'gm' && <p className="absolute inset-0 flex items-center justify-center text-sm text-white/50">Escolha um cenário no painel "Cena" e arraste personagens da lista para o palco.</p>
+      )}
+      <div className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
+      <div className="absolute inset-x-0 bottom-[12%] flex items-end justify-center gap-[2%] px-[4%]">
+        {th.portraits.map((p) => {
+          const spot = th.spotlightId === p.id
+          const dim = !!th.spotlightId && !spot
+          return (
+            <button
+              key={p.id}
+              type="button"
+              data-portrait={p.id}
+              disabled={role !== 'gm'}
+              onClick={() => onPortraitClick?.(p.id)}
+              className={cn('flex flex-col items-center gap-2 transition-all duration-300', dim && 'scale-90 opacity-50 grayscale-[40%]', spot && 'scale-110')}
+              style={{ width: `${Math.min(22, 80 / Math.max(1, th.portraits.length))}%` }}
+            >
+              <div className={cn('aspect-[3/4] w-full overflow-hidden rounded-xl border-2 bg-black shadow-2xl', spot ? 'border-amber-300 shadow-amber-300/30' : 'border-white/30')}>
+                {p.imagePath ? (
+                  <img src={assetUrl(worldId, p.imagePath)} alt={p.name} draggable={false} className="block" style={framedImgStyle(p.framing)} />
+                ) : (
+                  <span className="flex h-full w-full items-center justify-center text-4xl font-bold text-white/60">{p.name.slice(0, 1)}</span>
+                )}
+              </div>
+              <span className={cn('rounded px-2 py-0.5 text-center font-display font-bold text-white', spot ? 'bg-amber-400/90 text-black' : 'bg-black/60')} style={{ fontSize: 'clamp(11px, 1.4vw, 22px)' }}>
+                {p.name}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      {th.caption && (
+        <p className="absolute inset-x-[8%] bottom-[3%] text-center font-display italic text-white/90" style={{ fontSize: 'clamp(12px, 1.6vw, 26px)', textShadow: '0 2px 6px rgba(0,0,0,0.9)' }}>
+          {th.caption}
+        </p>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,233 @@
+import { toast } from 'sonner'
+import { create } from 'zustand'
+import type { Soundboard, VttScene, VttSceneMeta } from '@shared/types'
+import { sceneMeta } from '@shared/vtt-model'
+import { saveQueue } from '@renderer/lib/save-queue'
+
+export type VttTool = 'select' | 'ruler' | 'fog' | 'wall' | 'door' | 'light' | 'ping' | 'calibrate'
+
+/** Mixed selection (the select tool picks and box-selects tokens, walls/doors and free lights together). */
+export interface VttSelection {
+  tokens: string[]
+  walls: string[]
+  lights: string[]
+}
+
+export const NO_SELECTION: VttSelection = { tokens: [], walls: [], lights: [] }
+
+export const selectionSize = (s: VttSelection): number => s.tokens.length + s.walls.length + s.lights.length
+
+interface VttState {
+  worldId: string | null
+  index: VttSceneMeta[]
+  indexLoaded: boolean
+  activeSceneId: string | null
+  scene: VttScene | null
+  loading: boolean
+  past: VttScene[]
+  future: VttScene[]
+  selection: VttSelection
+  tool: VttTool
+  fogBrush: { mode: 'reveal' | 'hide'; shape: 'brush' | 'rect'; radius: number }
+  /** Players window */
+  playersOpen: boolean
+  followCamera: boolean
+  blackout: boolean
+  soundboard: Soundboard
+  soundLoaded: boolean
+
+  loadIndex: (worldId: string) => Promise<void>
+  reset: () => void
+  createScene: (input: Partial<VttScene>) => Promise<VttScene | undefined>
+  openScene: (id: string | null) => Promise<void>
+  renameScene: (id: string, name: string) => Promise<void>
+  duplicateScene: (id: string) => Promise<void>
+  deleteScene: (id: string) => Promise<void>
+  /** Change to the open scene. Edits with the same coalesceKey in a row (dragging, typing) are one undo step. */
+  mutate: (fn: (s: VttScene) => VttScene, coalesceKey?: string) => void
+  undo: () => void
+  redo: () => void
+  /** Missing kinds are treated as empty. */
+  select: (sel: Partial<VttSelection>) => void
+  setTool: (tool: VttTool) => void
+  setFogBrush: (p: Partial<VttState['fogBrush']>) => void
+  setPlayers: (p: Partial<Pick<VttState, 'playersOpen' | 'followCamera' | 'blackout'>>) => void
+  loadSoundboard: () => Promise<void>
+  updateSoundboard: (fn: (b: Soundboard) => Soundboard) => void
+}
+
+const errorMessage = (e: unknown): string => (e instanceof Error ? e.message : 'Ocorreu um erro inesperado.')
+const byName = (a: { name: string }, b: { name: string }): number => a.name.localeCompare(b.name, 'pt-BR')
+
+export const useVtt = create<VttState>()((set, get) => {
+  let lastKey: string | null = null
+  let lastAt = 0
+
+  function save(): void {
+    const { worldId, activeSceneId } = get()
+    if (!worldId || !activeSceneId) return
+    const sceneId = activeSceneId
+    saveQueue.schedule(`vtt:${sceneId}`, async () => {
+      const s = get()
+      if (s.worldId !== worldId || s.activeSceneId !== sceneId || !s.scene) return
+      const meta = await window.api.vtt.write(worldId, sceneId, s.scene)
+      if (get().worldId === worldId) set((cur) => ({ index: cur.index.map((m) => (m.id === sceneId ? meta : m)).sort(byName) }))
+    })
+  }
+
+  async function guard<T>(fn: () => Promise<T>): Promise<T | undefined> {
+    try {
+      return await fn()
+    } catch (e) {
+      toast.error(errorMessage(e))
+      return undefined
+    }
+  }
+
+  return {
+    worldId: null,
+    index: [],
+    indexLoaded: false,
+    activeSceneId: null,
+    scene: null,
+    loading: false,
+    past: [],
+    future: [],
+    selection: NO_SELECTION,
+    tool: 'select',
+    fogBrush: { mode: 'reveal', shape: 'brush', radius: 60 },
+    playersOpen: false,
+    followCamera: true,
+    blackout: false,
+    soundboard: { schemaVersion: 1, tracks: [] },
+    soundLoaded: false,
+
+    loadIndex: async (worldId) => {
+      set({ worldId, index: [], indexLoaded: false, activeSceneId: null, scene: null, past: [], future: [], selection: NO_SELECTION, soundLoaded: false, soundboard: { schemaVersion: 1, tracks: [] } })
+      const index = await guard(() => window.api.vtt.list(worldId))
+      if (get().worldId === worldId) set({ index: index ?? [], indexLoaded: true })
+      void window.api.vtt.isPlayersOpen().then((open) => get().worldId === worldId && set({ playersOpen: open }))
+    },
+    reset: () => set({ worldId: null, index: [], indexLoaded: false, activeSceneId: null, scene: null, past: [], future: [], selection: NO_SELECTION, soundLoaded: false, blackout: false }),
+
+    createScene: async (input) => {
+      const worldId = get().worldId
+      if (!worldId) return undefined
+      const scene = await guard(() => window.api.vtt.create(worldId, input))
+      if (!scene || get().worldId !== worldId) return undefined
+      set((s) => ({ index: [...s.index, sceneMeta(scene)].sort(byName) }))
+      await get().openScene(scene.id)
+      return scene
+    },
+
+    openScene: async (id) => {
+      const { worldId, activeSceneId } = get()
+      if (!worldId) return
+      if (activeSceneId) await saveQueue.flush(`vtt:${activeSceneId}`)
+      if (!id) {
+        set({ activeSceneId: null, scene: null, past: [], future: [], selection: NO_SELECTION })
+        return
+      }
+      if (id === activeSceneId && get().scene) return
+      set({ loading: true })
+      const scene = await guard(() => window.api.vtt.read(worldId, id))
+      if (get().worldId !== worldId) return
+      lastKey = null
+      set({ loading: false, ...(scene ? { activeSceneId: id, scene, past: [], future: [], selection: NO_SELECTION } : {}) })
+    },
+
+    renameScene: async (id, name) => {
+      const clean = name.trim()
+      const worldId = get().worldId
+      if (!worldId || !clean) return
+      if (get().activeSceneId === id) {
+        get().mutate((s) => ({ ...s, name: clean }))
+        await saveQueue.flush(`vtt:${id}`)
+        return
+      }
+      const ok = await guard(async () => {
+        const scene = await window.api.vtt.read(worldId, id)
+        await window.api.vtt.write(worldId, id, { ...scene, name: clean })
+        return true
+      })
+      if (ok) set((s) => ({ index: s.index.map((m) => (m.id === id ? { ...m, name: clean } : m)).sort(byName) }))
+    },
+
+    duplicateScene: async (id) => {
+      const worldId = get().worldId
+      if (!worldId) return
+      await saveQueue.flush(`vtt:${id}`)
+      const copy = await guard(async () => {
+        const src = await window.api.vtt.read(worldId, id)
+        return window.api.vtt.create(worldId, { ...structuredClone(src), name: `${src.name} (cópia)` })
+      })
+      if (!copy) return
+      set((s) => ({ index: [...s.index, sceneMeta(copy)].sort(byName) }))
+      toast.success(`"${copy.name}" criada.`)
+    },
+
+    deleteScene: async (id) => {
+      const worldId = get().worldId
+      if (!worldId) return
+      saveQueue.cancel(`vtt:${id}`)
+      const ok = await guard(async () => {
+        await window.api.vtt.delete(worldId, id)
+        return true
+      })
+      if (!ok) return
+      set((s) => ({
+        index: s.index.filter((m) => m.id !== id),
+        ...(s.activeSceneId === id ? { activeSceneId: null, scene: null, past: [], future: [], selection: NO_SELECTION } : {})
+      }))
+    },
+
+    mutate: (fn, coalesceKey) => {
+      const scene = get().scene
+      if (!scene) return
+      const next = fn(scene)
+      if (next === scene) return
+      const now = Date.now()
+      const coalesce = !!coalesceKey && lastKey === coalesceKey && now - lastAt < 1500
+      lastKey = coalesceKey ?? null
+      lastAt = now
+      set((s) => ({ scene: next, ...(coalesce ? {} : { past: [...s.past, scene].slice(-80), future: [] }) }))
+      save()
+    },
+    undo: () => {
+      const { scene, past, future } = get()
+      const prev = past[past.length - 1]
+      if (!scene || !prev) return
+      lastKey = null
+      set({ scene: prev, past: past.slice(0, -1), future: [...future, scene], selection: NO_SELECTION })
+      save()
+    },
+    redo: () => {
+      const { scene, past, future } = get()
+      const next = future[future.length - 1]
+      if (!scene || !next) return
+      lastKey = null
+      set({ scene: next, future: future.slice(0, -1), past: [...past, scene], selection: NO_SELECTION })
+      save()
+    },
+    select: (sel) => set({ selection: { tokens: sel.tokens ?? [], walls: sel.walls ?? [], lights: sel.lights ?? [] } }),
+    setTool: (tool) => set({ tool }),
+    setFogBrush: (p) => set((s) => ({ fogBrush: { ...s.fogBrush, ...p } })),
+    setPlayers: (p) => set(p),
+
+    loadSoundboard: async () => {
+      const worldId = get().worldId
+      if (!worldId || get().soundLoaded) return
+      const board = await guard(() => window.api.vtt.readSoundboard(worldId))
+      if (board && get().worldId === worldId) set({ soundboard: board, soundLoaded: true })
+    },
+    updateSoundboard: (fn) => {
+      const worldId = get().worldId
+      if (!worldId) return
+      set((s) => ({ soundboard: fn(s.soundboard) }))
+      saveQueue.schedule(`sound:${worldId}`, async () => {
+        if (get().worldId === worldId) await window.api.vtt.writeSoundboard(worldId, get().soundboard)
+      })
+    }
+  }
+})
+
