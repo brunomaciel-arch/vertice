@@ -116,5 +116,11 @@ export function autoLayout(nodes: FlowNode[], edges: FlowEdge[], direction: Layo
         return { ...e, sourceHandle: fromCheckOutput ? e.sourceHandle : direction === 'LR' ? 'right' : 'bottom', targetHandle: direction === 'LR' ? 'left' : 'top' }
       })
     : edges
-  return { nodes: laidOut, edges: handled }
+  // manual bends were drawn for the old positions
+  const straightened = handled.map((e) => {
+    if (!e.data?.bend) return e
+    const { bend: _old, ...data } = e.data // eslint-disable-line @typescript-eslint/no-unused-vars
+    return { ...e, data } as FlowEdge
+  })
+  return { nodes: laidOut, edges: straightened }
 }

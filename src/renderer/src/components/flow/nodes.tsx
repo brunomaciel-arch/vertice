@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { Handle, NodeResizer, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react'
 import { ArrowDown, ArrowRight, BarChart3, Ban, Check, Circle, Dices, FileText, Grid3x3, Lock, Play, Plus, Search, StickyNote, Zap, type LucideIcon } from 'lucide-react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@renderer/components/ui/dropdown-menu'
@@ -11,7 +11,7 @@ import { paletteColor, readableOn, STATUS_LABEL, type CheckNode, type FrameNode,
 import { framedImgStyle } from '@renderer/lib/framing'
 import { assetUrl, cn } from '@renderer/lib/utils'
 import { useApp } from '@renderer/store/app-store'
-import { useFlow } from '@renderer/store/flow-store'
+import { isAnchorArmed, useFlow } from '@renderer/store/flow-store'
 import { useWorld } from '@renderer/store/world-store'
 
 type Slot = 'notesAbove' | 'notesBelow'
@@ -77,12 +77,39 @@ const statusFrame: Record<Status, string> = {
 
 /* ------------------------------- docked notes ------------------------------ */
 
-function DockedNotes({ nodeId, slot, notes }: { nodeId: string; slot: Slot; notes: FlowNote[] }): JSX.Element | null {
+/**
+ * Keeps the card's header where it is when the notes docked above it change: the node is moved up (or down)
+ * by exactly the height the top notes gained (or lost). Only right after a note edit (see isAnchorArmed).
+ */
+function useAnchorAbove(nodeId: string): React.RefObject<HTMLDivElement> {
+  const ref = useRef<HTMLDivElement>(null)
+  const last = useRef<number | null>(null)
+  const shift = useFlow((s) => s.shiftNodeSilently)
+  const check = (): void => {
+    const h = ref.current?.offsetHeight ?? 0
+    if (last.current !== null && h !== last.current && isAnchorArmed(nodeId)) shift(nodeId, last.current - h)
+    last.current = h
+  }
+  // every render (a note added, removed or retyped) …
+  useLayoutEffect(check)
+  // … and late size changes (an image inside a note finishing loading)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(check)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return ref
+}
+
+function DockedNotes({ nodeId, slot, notes, boxRef }: { nodeId: string; slot: Slot; notes: FlowNote[]; boxRef?: React.RefObject<HTMLDivElement> }): JSX.Element | null {
   const updateDockedNote = useFlow((s) => s.updateDockedNote)
   const setDrawerEntity = useFlow((s) => s.setDrawerEntity)
-  if (notes.length === 0) return null
+  // the top stack keeps an (empty) box so its height can always be measured
+  if (notes.length === 0) return boxRef ? <div ref={boxRef} /> : null
   return (
-    <div className={cn('grid', slot === 'notesAbove' ? 'border-b' : 'border-t')}>
+    <div ref={boxRef} data-docked={slot} className={cn('grid', slot === 'notesAbove' ? 'border-b' : 'border-t')}>
       {notes.map((note) => {
         const Icon = KIND_ICON[note.kind]
         return (
@@ -166,12 +193,13 @@ export const SceneNodeView = memo(function SceneNodeView({ id, data, selected }:
   const journalExists = useWorld((s) => (data.journalDocId ? s.journal.some((m) => m.id === data.journalDocId) : false))
   const color = paletteColor(palette, data.colorId)
   const entityIds = useMemo(() => entityIdsOfNode(data), [data])
+  const aboveRef = useAnchorAbove(id)
 
   return (
     <div className={cn('flow-node relative w-[300px] rounded-lg transition-shadow', statusFrame[data.status], selected && 'outline outline-2 outline-offset-2 outline-ring')}>
       <FourHandles />
       <div className="overflow-hidden rounded-lg border bg-card text-card-foreground shadow-lg">
-        <DockedNotes nodeId={id} slot="notesAbove" notes={data.notesAbove} />
+        <DockedNotes nodeId={id} slot="notesAbove" notes={data.notesAbove} boxRef={aboveRef} />
         <header className="flex items-center gap-2 px-2.5 py-1.5" style={{ backgroundColor: color, color: readableOn(color) }}>
           <input
             aria-label="Título da cena"
@@ -183,7 +211,13 @@ export const SceneNodeView = memo(function SceneNodeView({ id, data, selected }:
           <StatusBadge status={data.status} />
         </header>
         <div className="px-3 py-2">
-          <MiniMarkdown text={data.summary} empty="Sem resumo. Selecione a cena para escrever." onOpenEntity={setDrawerEntity} className={cn(data.status === 'discarded' && 'line-through decoration-1')} />
+          <MiniMarkdown
+            text={data.summary}
+            empty="Sem resumo. Selecione a cena para escrever."
+            onOpenEntity={setDrawerEntity}
+            onChangeText={(summary) => updateNodeData(id, { summary })}
+            className={cn(data.status === 'discarded' && 'line-through decoration-1')}
+          />
         </div>
         <EntityChips ids={entityIds} />
         <div className="nodrag nopan flex items-center gap-1 border-t px-2 py-1">
@@ -220,6 +254,7 @@ export const CheckNodeView = memo(function CheckNodeView({ id, data, selected }:
   const updateNodeInternals = useUpdateNodeInternals()
   const entityIds = useMemo(() => entityIdsOfNode(data), [data])
   const right = data.outputDirection === 'right'
+  const aboveRef = useAnchorAbove(id)
 
   // React Flow caches port positions; refresh them when the ports move to the other side.
   useEffect(() => updateNodeInternals(id), [id, right, updateNodeInternals])
@@ -235,7 +270,7 @@ export const CheckNodeView = memo(function CheckNodeView({ id, data, selected }:
         <Handle id="right" type="target" position={Position.Right} isConnectableStart={false} style={{ top: 'calc(50% - 10px)' }} className="flow-handle" />
       )}
       <div className="overflow-hidden rounded-lg border-2 border-dashed border-warning/70 bg-card text-card-foreground shadow-lg">
-        <DockedNotes nodeId={id} slot="notesAbove" notes={data.notesAbove} />
+        <DockedNotes nodeId={id} slot="notesAbove" notes={data.notesAbove} boxRef={aboveRef} />
         <header className="flex items-center gap-2 bg-warning/15 px-2.5 py-1.5">
           <Dices className="size-4 shrink-0 text-warning" aria-hidden="true" />
           <input
@@ -259,8 +294,13 @@ export const CheckNodeView = memo(function CheckNodeView({ id, data, selected }:
           )}
         </header>
         <div className="grid gap-1.5 px-3 py-2">
-          {data.condition && <MiniMarkdown text={data.condition} onOpenEntity={setDrawerEntity} className="font-medium" />}
-          <MiniMarkdown text={data.consequence} empty="Sem condição ou consequência. Selecione o teste para escrever." onOpenEntity={setDrawerEntity} />
+          {data.condition && <MiniMarkdown text={data.condition} onOpenEntity={setDrawerEntity} onChangeText={(condition) => updateNodeData(id, { condition })} className="font-medium" />}
+          <MiniMarkdown
+            text={data.consequence}
+            empty="Sem condição ou consequência. Selecione o teste para escrever."
+            onOpenEntity={setDrawerEntity}
+            onChangeText={(consequence) => updateNodeData(id, { consequence })}
+          />
         </div>
         <EntityChips ids={entityIds} />
         <DockedNotes nodeId={id} slot="notesBelow" notes={data.notesBelow} />

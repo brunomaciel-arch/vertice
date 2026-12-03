@@ -25,6 +25,17 @@ import { saveQueue } from '@renderer/lib/save-queue'
 
 type Slot = 'notesAbove' | 'notesBelow'
 type Pos = { x: number; y: number }
+export type AlignMode = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' | 'spread-h' | 'spread-v'
+
+/*
+ * Docked notes above a card grow the card upward. React Flow anchors a node by its top-left corner, so after a
+ * note edit the node is moved up by exactly the height the notes gained (see useAnchorAbove in nodes.tsx).
+ * Only edits made by the user arm this; undo, redo and loading restore positions that already account for it.
+ */
+const anchorArmed = new Map<string, number>()
+const ANCHOR_WINDOW_MS = 1500
+const armAnchor = (nodeId: string): void => void anchorArmed.set(nodeId, Date.now())
+export const isAnchorArmed = (nodeId: string): boolean => Date.now() - (anchorArmed.get(nodeId) ?? 0) < ANCHOR_WINDOW_MS
 
 interface Snapshot {
   nodes: FlowNode[]
@@ -82,6 +93,12 @@ interface FlowState {
   attachNote: (noteNodeId: string, targetId: string, slot: Slot) => void
   linkEntity: (nodeId: string, entityId: string) => void
   unlinkEntity: (nodeId: string, entityId: string) => void
+  moveDockedNote: (nodeId: string, from: Slot, noteId: string, to: Slot, index: number) => void
+  /** Moves a node without an undo step (keeps a card's header in place while its top notes change). */
+  shiftNodeSilently: (id: string, dy: number) => void
+  alignSelection: (mode: AlignMode) => void
+  /** Edge data change without an undo step (the caller already called beginInteraction). */
+  updateEdgeSilently: (id: string, data: Partial<FlowEdgeData>) => void
   updateEdge: (id: string, patch: { label?: string; data?: Partial<FlowEdgeData> }, coalesceKey?: string) => void
   deleteSelection: () => void
   deleteNodes: (ids: string[]) => void
@@ -459,16 +476,19 @@ export const useFlow = create<FlowState>()((set, get) => {
 
     addDockedNote: (nodeId, slot, kind = 'note') => {
       commit()
+      armAnchor(nodeId)
       mapNode(nodeId, (n) => (isStateful(n) ? ({ ...n, data: { ...n.data, [slot]: [...n.data[slot], makeNote(kind)] } } as FlowNode) : n))
       touch()
     },
     updateDockedNote: (nodeId, slot, noteId, patch, coalesceKey) => {
       commitCoalesced(coalesceKey)
+      armAnchor(nodeId)
       mapNode(nodeId, (n) => (isStateful(n) ? ({ ...n, data: { ...n.data, [slot]: n.data[slot].map((x) => (x.id === noteId ? { ...x, ...patch } : x)) } } as FlowNode) : n))
       touch()
     },
     removeDockedNote: (nodeId, slot, noteId) => {
       commit()
+      armAnchor(nodeId)
       mapNode(nodeId, (n) => (isStateful(n) ? ({ ...n, data: { ...n.data, [slot]: n.data[slot].filter((x) => x.id !== noteId) } } as FlowNode) : n))
       touch()
     },
@@ -479,6 +499,7 @@ export const useFlow = create<FlowState>()((set, get) => {
       const note = owner.data[slot].find((x) => x.id === noteId)
       if (!note) return
       commit()
+      armAnchor(nodeId)
       const free = makeNoteNode({ x: owner.position.x + 330, y: owner.position.y + (slot === 'notesAbove' ? -20 : 40) })
       free.data = { kind: note.kind, color: note.color, text: note.text }
       if (owner.parentId) free.parentId = owner.parentId
@@ -496,11 +517,90 @@ export const useFlow = create<FlowState>()((set, get) => {
       const target = nodes.find((n) => n.id === targetId)
       if (!note || note.type !== 'note' || !target || !isStateful(target)) return
       commit()
+      armAnchor(targetId)
       const docked: FlowNote = { id: newId(), kind: note.data.kind, color: note.data.color, text: note.data.text }
       set({
         nodes: nodes.filter((n) => n.id !== noteNodeId).map((n) => (n.id === targetId ? ({ ...n, data: { ...n.data, [slot]: [...target.data[slot], docked] } } as FlowNode) : n)),
         edges: edges.filter((e) => e.source !== noteNodeId && e.target !== noteNodeId)
       })
+      touch()
+    },
+
+    moveDockedNote: (nodeId, from, noteId, to, index) => {
+      const owner = get().nodes.find((n) => n.id === nodeId)
+      if (!owner || !isStateful(owner)) return
+      const note = owner.data[from].find((x) => x.id === noteId)
+      if (!note) return
+      const without = { notesAbove: owner.data.notesAbove.filter((x) => x.id !== noteId), notesBelow: owner.data.notesBelow.filter((x) => x.id !== noteId) }
+      const at = Math.max(0, Math.min(index, without[to].length))
+      const list = [...without[to].slice(0, at), note, ...without[to].slice(at)]
+      if (from === to && owner.data[to].map((x) => x.id).join() === list.map((x) => x.id).join()) return
+      commit()
+      armAnchor(nodeId)
+      mapNode(nodeId, (n) => ({ ...n, data: { ...n.data, ...without, [to]: list } }) as FlowNode)
+      touch()
+    },
+    shiftNodeSilently: (id, dy) => {
+      if (!dy) return
+      mapNode(id, (n) => ({ ...n, position: { x: n.position.x, y: n.position.y + dy } }) as FlowNode)
+      touch()
+    },
+    alignSelection: (mode) => {
+      const { nodes } = get()
+      const selectedIds = new Set(nodes.filter((n) => n.selected).map((n) => n.id))
+      // a node inside a selected frame already moves with it
+      const picked = nodes.filter((n) => n.selected && !(n.parentId && selectedIds.has(n.parentId)))
+      if (picked.length < (mode.startsWith('spread') ? 3 : 2)) return
+      const box = picked.map((n) => {
+        const abs = absolutePosition(n, nodes)
+        return { id: n.id, x: abs.x, y: abs.y, w: n.measured?.width ?? n.width ?? 0, h: n.measured?.height ?? n.height ?? 0 }
+      })
+      const minX = Math.min(...box.map((b) => b.x))
+      const maxX = Math.max(...box.map((b) => b.x + b.w))
+      const minY = Math.min(...box.map((b) => b.y))
+      const maxY = Math.max(...box.map((b) => b.y + b.h))
+      const target = new Map<string, Pos>()
+      if (mode === 'spread-h' || mode === 'spread-v') {
+        // equal gaps between neighbours, keeping the two outer nodes where they are
+        const horizontal = mode === 'spread-h'
+        const sorted = [...box].sort((a, b) => (horizontal ? a.x + a.w / 2 - (b.x + b.w / 2) : a.y + a.h / 2 - (b.y + b.h / 2)))
+        const span = horizontal ? maxX - minX : maxY - minY
+        const used = sorted.reduce((sum, b) => sum + (horizontal ? b.w : b.h), 0)
+        // overlapping nodes (e.g. just stacked in one column) get a comfortable gap instead of a negative one
+        const fitted = (span - used) / (sorted.length - 1)
+        const gap = fitted < 24 ? 48 : fitted
+        let cursor = horizontal ? minX : minY
+        for (const b of sorted) {
+          target.set(b.id, horizontal ? { x: cursor, y: b.y } : { x: b.x, y: cursor })
+          cursor += (horizontal ? b.w : b.h) + gap
+        }
+      } else {
+        for (const b of box) {
+          const x = mode === 'left' ? minX : mode === 'right' ? maxX - b.w : mode === 'center' ? (minX + maxX) / 2 - b.w / 2 : b.x
+          const y = mode === 'top' ? minY : mode === 'bottom' ? maxY - b.h : mode === 'middle' ? (minY + maxY) / 2 - b.h / 2 : b.y
+          target.set(b.id, { x, y })
+        }
+      }
+      const moved = box.filter((b) => {
+        const t = target.get(b.id)!
+        return Math.abs(t.x - b.x) > 0.5 || Math.abs(t.y - b.y) > 0.5
+      })
+      if (moved.length === 0) return
+      commit()
+      const byId = new Map(box.map((b) => [b.id, b]))
+      set({
+        nodes: nodes.map((n) => {
+          const t = target.get(n.id)
+          const b = byId.get(n.id)
+          if (!t || !b) return n
+          return { ...n, position: { x: Math.round(n.position.x + t.x - b.x), y: Math.round(n.position.y + t.y - b.y) } } as FlowNode
+        })
+      })
+      touch()
+    },
+
+    updateEdgeSilently: (id, data) => {
+      set((s) => ({ edges: s.edges.map((e) => (e.id === id ? ({ ...e, data: { ...(e.data as FlowEdgeData), ...data } } as FlowEdge) : e)) }))
       touch()
     },
 
@@ -589,6 +689,7 @@ export const useFlow = create<FlowState>()((set, get) => {
       const prev = s.past[s.past.length - 1]
       if (!prev) return
       lastCoalesceKey = null
+      anchorArmed.clear()
       set({
         past: s.past.slice(0, -1),
         future: [...s.future, { nodes: strip(s.nodes), edges: stripEdges(s.edges), palette: s.palette }],
@@ -603,6 +704,7 @@ export const useFlow = create<FlowState>()((set, get) => {
       const next = s.future[s.future.length - 1]
       if (!next) return
       lastCoalesceKey = null
+      anchorArmed.clear()
       set({
         future: s.future.slice(0, -1),
         past: [...s.past, { nodes: strip(s.nodes), edges: stripEdges(s.edges), palette: s.palette }],

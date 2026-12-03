@@ -55,6 +55,9 @@ function cleanNode(raw: Partial<FlowNodeRecord>): FlowNodeRecord | null {
   return node
 }
 
+const isFiniteBend = (b: unknown): b is { dx: number; dy: number } =>
+  !!b && typeof b === 'object' && Number.isFinite((b as { dx: unknown }).dx) && Number.isFinite((b as { dy: unknown }).dy) && Math.abs((b as { dx: number }).dx) < 1e6 && Math.abs((b as { dy: number }).dy) < 1e6
+
 function cleanEdge(raw: Partial<FlowEdgeRecord>, nodeIds: Set<string>): FlowEdgeRecord | null {
   if (!raw || typeof raw.id !== 'string' || typeof raw.source !== 'string' || typeof raw.target !== 'string') return null
   if (!nodeIds.has(raw.source) || !nodeIds.has(raw.target)) return null
@@ -63,9 +66,10 @@ function cleanEdge(raw: Partial<FlowEdgeRecord>, nodeIds: Set<string>): FlowEdge
     source: raw.source,
     target: raw.target,
     data: {
-      lineStyle: raw.data?.lineStyle === 'orthogonal' ? 'orthogonal' : 'curve',
+      lineStyle: (['orthogonal', 'straight', 'step'] as const).find((s) => s === raw.data?.lineStyle) ?? 'curve',
       traveled: raw.data?.traveled === true,
-      ...(typeof raw.data?.color === 'string' ? { color: raw.data.color } : {})
+      ...(typeof raw.data?.color === 'string' ? { color: raw.data.color } : {}),
+      ...(isFiniteBend(raw.data?.bend) ? { bend: { dx: Math.round(raw.data!.bend!.dx), dy: Math.round(raw.data!.bend!.dy) } } : {})
     }
   }
   if (typeof raw.sourceHandle === 'string') edge.sourceHandle = raw.sourceHandle

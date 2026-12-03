@@ -4,6 +4,7 @@ import '@xyflow/react/dist/style.css'
 import { useShallow } from 'zustand/react/shallow'
 import { addImagesFromFiles, centerPosition, isEditableTarget } from '@renderer/components/flow/flow-actions'
 import { nodeTypes } from '@renderer/components/flow/nodes'
+import { edgeTypes } from '@renderer/components/flow/edges'
 import { paletteColor, type FlowEdge, type FlowNode } from '@renderer/lib/flow-model'
 import { useApp } from '@renderer/store/app-store'
 import { useFlow } from '@renderer/store/flow-store'
@@ -16,7 +17,7 @@ function toDisplayEdge(e: FlowEdge): FlowEdge {
   const color = e.data?.color ?? (traveled ? EDGE_TRAVELED : EDGE_DEFAULT)
   return {
     ...e,
-    type: e.data?.lineStyle === 'orthogonal' ? 'smoothstep' : 'default',
+    type: 'flow',
     animated: traveled,
     interactionWidth: 26,
     markerEnd: { type: MarkerType.ArrowClosed, color, width: 18, height: 18 },
@@ -87,6 +88,7 @@ export function FlowCanvas(): JSX.Element {
         nodes={displayNodes}
         edges={displayEdges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={(c) => act().onNodesChange(c)}
         onEdgesChange={(c) => act().onEdgesChange(c)}
         onConnect={(c) => act().onConnect(c)}

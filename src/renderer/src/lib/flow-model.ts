@@ -207,7 +207,7 @@ export function hydrateEdges(records: FlowEdgeRecord[]): FlowEdge[] {
     sourceHandle: e.sourceHandle ?? null,
     targetHandle: e.targetHandle ?? null,
     ...(e.label ? { label: e.label } : {}),
-    data: { lineStyle: e.data.lineStyle, traveled: e.data.traveled, ...(e.data.color ? { color: e.data.color } : {}) }
+    data: { lineStyle: e.data.lineStyle, traveled: e.data.traveled, ...(e.data.color ? { color: e.data.color } : {}), ...(e.data.bend ? { bend: { ...e.data.bend } } : {}) }
   }))
 }
 
@@ -234,7 +234,12 @@ export function serializeEdges(edges: FlowEdge[]): FlowEdgeRecord[] {
     sourceHandle: e.sourceHandle ?? null,
     targetHandle: e.targetHandle ?? null,
     ...(typeof e.label === 'string' && e.label ? { label: e.label } : {}),
-    data: { lineStyle: e.data?.lineStyle ?? 'curve', traveled: e.data?.traveled === true, ...(e.data?.color ? { color: e.data.color } : {}) }
+    data: {
+      lineStyle: e.data?.lineStyle ?? 'curve',
+      traveled: e.data?.traveled === true,
+      ...(e.data?.color ? { color: e.data.color } : {}),
+      ...(e.data?.bend ? { bend: { dx: Math.round(e.data.bend.dx), dy: Math.round(e.data.bend.dy) } } : {})
+    }
   }))
 }
 

@@ -1,7 +1,7 @@
 {
   "name": "vertice",
   "productName": "Vértice",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Vértice — Worldbuilding & VTT: worldbuilding, campanhas de RPG agnósticas de sistema e mesa virtual local, 100% offline.",
   "main": "./out/main/index.js",
   "author": "Bruno \"Peregrino\" Maciel (SDG)",
@@ -65,9 +65,5 @@
     "vite": "^6.0.0",
     "yauzl": "^3.4.0",
     "zustand": "^5.0.0"
-  },
-  "allowScripts": {
-    "electron-winstaller@5.4.0": true,
-    "esbuild@0.25.12": true
   }
 }

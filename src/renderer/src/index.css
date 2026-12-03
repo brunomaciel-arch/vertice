@@ -271,6 +271,11 @@
 /* ---------------------------------------------------------------- */
 /* Campaign flow canvas                                              */
 /* ---------------------------------------------------------------- */
+/* the route handle of a selected connection (EdgeLabelRenderer) stays clickable even where it crosses a card */
+.react-flow__edgelabel-renderer {
+  z-index: 1001;
+}
+
 /* Ports: 12px visible dot with a 26px invisible hit area, so they are easy to grab without looking big. */
 .react-flow__handle.flow-handle {
   width: 12px;

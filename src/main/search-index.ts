@@ -36,6 +36,13 @@ export function plainText(markdown: string): string {
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/^>\s?\[![\w-]+\][^\n]*/gm, '')
     .replace(/[#>*_`~]|^\s*[-+]\s+(\[[ xX]\]\s+)?/gm, '')
+    // entities written by the Markdown serializer (&nbsp; for empty lines, &amp;…)
+    .replace(/&nbsp;|&#160;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
     .replace(/\s+/g, ' ')
     .trim()
 }

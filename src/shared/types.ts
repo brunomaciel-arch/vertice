@@ -272,7 +272,7 @@ export interface ImportAssetsResult {
 export type FlowNodeType = 'scene' | 'check' | 'note' | 'frame' | 'image'
 export type ExecStatus = 'pending' | 'current' | 'done' | 'discarded'
 export type NoteKind = 'note' | 'clue' | 'lock' | 'trigger' | 'stat'
-export type EdgeLineStyle = 'curve' | 'orthogonal'
+export type EdgeLineStyle = 'curve' | 'orthogonal' | 'straight' | 'step'
 /** Where the Success/Fail ports of a check sit. */
 export type CheckOutputDirection = 'bottom' | 'right'
 
@@ -346,6 +346,8 @@ export interface FlowEdgeData {
   lineStyle: EdgeLineStyle
   /** "The group followed this path". */
   traveled: boolean
+  /** Manual bend: offset of the line's middle point from the midpoint between its ends (absent = automatic). */
+  bend?: { dx: number; dy: number }
 }
 
 export interface FlowEdgeRecord {

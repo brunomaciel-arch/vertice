@@ -3,6 +3,17 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões seguem
 [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.0.1] — 2026-12-03
+
+### Fluxo de Campanha
+- Linhas em branco (vários Enter) não aparecem mais como "&nbsp;" nos cartões; `&`, `<` e `>` também aparecem certos.
+- Checklists de cenas e testes podem ser marcados direto no cartão, no canvas.
+- Conexões com quatro estilos (curva suave, ortogonal, reta, em degraus) e caminho ajustável: arraste o ponto no meio
+  da conexão selecionada; dois cliques voltam ao automático. Vale também para várias conexões selecionadas.
+- Alinhar nós selecionados (esquerda, centro, direita, topo, meio, base) e distribuir com espaços iguais.
+- Notas acopladas podem ser reordenadas (arrastar, ↑ ↓) e passadas de cima para baixo da cena e vice-versa.
+- Adicionar, editar ou mover uma nota acima da cena não desloca mais o cartão: o título fica no mesmo lugar.
+
 ## [1.0.0] — 2026-12-03
 
 Primeira versão oficial, com o nome **Vértice — Worldbuilding & VTT**.

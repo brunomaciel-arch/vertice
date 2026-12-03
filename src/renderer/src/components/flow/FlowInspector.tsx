@@ -1,7 +1,31 @@
 import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowRight, Crop, FilePlus2, Grid3x3, FileText, Link2, Paperclip, Plus, Trash2, Unlink } from 'lucide-react'
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceAround,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalSpaceAround,
+  ArrowDown,
+  ArrowDownUp,
+  ArrowRight,
+  ArrowUp,
+  Crop,
+  FilePlus2,
+  Grid3x3,
+  FileText,
+  GripVertical,
+  Link2,
+  Paperclip,
+  Plus,
+  Trash2,
+  Unlink,
+  type LucideIcon
+} from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
-import type { FlowNote, NoteKind } from '@shared/types'
+import type { EdgeLineStyle, FlowNote, NoteKind } from '@shared/types'
 import { Button } from '@renderer/components/ui/button'
 import { Input } from '@renderer/components/ui/input'
 import { EntityPicker } from '@renderer/components/EntityPicker'
@@ -13,7 +37,7 @@ import { EntityChip, extractMentionIds } from '@renderer/lib/mini-markdown'
 import { assetUrl, cn } from '@renderer/lib/utils'
 import { ImageFramingDialog, type FramingRequest } from '@renderer/components/ImageFramingDialog'
 import { useApp } from '@renderer/store/app-store'
-import { useFlow } from '@renderer/store/flow-store'
+import { useFlow, type AlignMode } from '@renderer/store/flow-store'
 import { useWorld } from '@renderer/store/world-store'
 import { useVtt } from '@renderer/store/vtt-store'
 import { activateVttScene } from '@renderer/lib/vtt-sync'
@@ -216,23 +240,82 @@ function JournalSection({ node }: { node: FlowNode }): JSX.Element | null {
 
 function DockedNotesSection({ node }: { node: FlowNode }): JSX.Element | null {
   const worldId = useWorld((s) => s.worldId)!
-  const { addDockedNote, updateDockedNote, removeDockedNote, detachNote } = useFlow(
-    useShallow((s) => ({ addDockedNote: s.addDockedNote, updateDockedNote: s.updateDockedNote, removeDockedNote: s.removeDockedNote, detachNote: s.detachNote }))
+  const { addDockedNote, updateDockedNote, removeDockedNote, detachNote, moveDockedNote } = useFlow(
+    useShallow((s) => ({ addDockedNote: s.addDockedNote, updateDockedNote: s.updateDockedNote, removeDockedNote: s.removeDockedNote, detachNote: s.detachNote, moveDockedNote: s.moveDockedNote }))
   )
   const [editing, setEditing] = useState<string | null>(null)
+  const [dragged, setDragged] = useState<{ slot: Slot; id: string } | null>(null)
+  const [dropAt, setDropAt] = useState<{ slot: Slot; index: number } | null>(null)
   if (!isStateful(node)) return null
 
-  const renderSlot = (slot: Slot, label: string): JSX.Element => (
-    <div className="grid gap-2">
+  const drop = (slot: Slot, index: number): void => {
+    if (dragged) {
+      // indexes were measured with the dragged note still in its list
+      const from = node.data[dragged.slot].findIndex((x) => x.id === dragged.id)
+      moveDockedNote(node.id, dragged.slot, dragged.id, slot, dragged.slot === slot && from < index ? index - 1 : index)
+    }
+    setDragged(null)
+    setDropAt(null)
+  }
+  const indicator = (slot: Slot, index: number): JSX.Element | null =>
+    dragged && dropAt?.slot === slot && dropAt.index === index ? <div aria-hidden="true" className="-my-1 h-0.5 rounded bg-primary" /> : null
+
+  const renderSlot = (slot: Slot, label: string): JSX.Element => {
+    const list = node.data[slot]
+    const other: Slot = slot === 'notesAbove' ? 'notesBelow' : 'notesAbove'
+    return (
+    <div
+      className="grid gap-2"
+      onDragOver={(e) => {
+        if (!dragged) return
+        e.preventDefault()
+        // over the slot itself (not a note): drop at the end
+        if (e.target === e.currentTarget) setDropAt({ slot, index: list.length })
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        drop(slot, dropAt?.slot === slot ? dropAt.index : list.length)
+      }}
+    >
       <div className="flex items-center justify-between">
         <p className="text-xs font-medium text-muted-foreground">{label}</p>
         <Button variant="ghost" size="sm" onClick={() => addDockedNote(node.id, slot)}>
           <Plus /> Adicionar
         </Button>
       </div>
-      {node.data[slot].map((note: FlowNote) => (
-        <div key={note.id} className="grid gap-1.5 rounded-md border p-2" style={{ borderLeft: `4px solid ${note.color}` }}>
-          <div className="flex items-center gap-1.5">
+      {list.map((note: FlowNote, index: number) => (
+        <div key={note.id} className="contents">
+        {indicator(slot, index)}
+        <div
+          className={cn('grid gap-1.5 rounded-md border p-2', dragged?.id === note.id && 'opacity-40')}
+          style={{ borderLeft: `4px solid ${note.color}` }}
+          data-docked-note={note.id}
+          onDragOver={(e) => {
+            if (!dragged) return
+            e.preventDefault()
+            e.stopPropagation()
+            const r = e.currentTarget.getBoundingClientRect()
+            setDropAt({ slot, index: e.clientY < r.top + r.height / 2 ? index : index + 1 })
+          }}
+        >
+          <div className="flex items-center gap-1">
+            <span
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move'
+                e.dataTransfer.setData('text/plain', note.id)
+                setDragged({ slot, id: note.id })
+              }}
+              onDragEnd={() => {
+                setDragged(null)
+                setDropAt(null)
+              }}
+              title="Arraste para reordenar (também entre acima e abaixo da cena)"
+              aria-hidden="true"
+              className="cursor-grab text-muted-foreground active:cursor-grabbing"
+            >
+              <GripVertical className="size-4" />
+            </span>
             <select aria-label="Tipo da nota" value={note.kind} onChange={(e) => updateDockedNote(node.id, slot, note.id, { kind: e.target.value as NoteKind })} className="h-7 flex-1 rounded-md border border-input bg-card px-1.5 text-xs">
               {NOTE_KINDS.map((k) => (
                 <option key={k.value} value={k.value}>
@@ -250,7 +333,28 @@ function DockedNotesSection({ node }: { node: FlowNode }): JSX.Element | null {
               <Trash2 />
             </Button>
           </div>
-          <Swatches colors={NOTE_COLORS} value={note.color} label="Cor da nota" onPick={(c) => updateDockedNote(node.id, slot, note.id, { color: c })} />
+          <div className="flex items-center gap-1">
+            <Swatches colors={NOTE_COLORS} value={note.color} label="Cor da nota" onPick={(c) => updateDockedNote(node.id, slot, note.id, { color: c })} />
+            <div className="ml-auto flex shrink-0 items-center" role="group" aria-label="Posição da nota">
+              <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Subir nota" title="Subir" disabled={index === 0} onClick={() => moveDockedNote(node.id, slot, note.id, slot, index - 1)}>
+                <ArrowUp />
+              </Button>
+              <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Descer nota" title="Descer" disabled={index === list.length - 1} onClick={() => moveDockedNote(node.id, slot, note.id, slot, index + 1)}>
+                <ArrowDown />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                aria-label={slot === 'notesAbove' ? 'Mover para baixo da cena' : 'Mover para cima da cena'}
+                title={slot === 'notesAbove' ? 'Mover para baixo da cena' : 'Mover para cima da cena'}
+                // the note lands next to the card: last of the top stack, or first of the bottom one
+                onClick={() => moveDockedNote(node.id, slot, note.id, other, other === 'notesAbove' ? node.data.notesAbove.length : 0)}
+              >
+                <ArrowDownUp />
+              </Button>
+            </div>
+          </div>
           {editing === note.id && (
             <SyncedEditor
               key={note.id}
@@ -263,10 +367,13 @@ function DockedNotesSection({ node }: { node: FlowNode }): JSX.Element | null {
             />
           )}
         </div>
+        </div>
       ))}
-      {node.data[slot].length === 0 && <p className="text-xs text-muted-foreground">Nenhuma nota.</p>}
+      {indicator(slot, list.length)}
+      {list.length === 0 && <p className="text-xs text-muted-foreground">{dragged ? 'Solte aqui.' : 'Nenhuma nota.'}</p>}
     </div>
-  )
+    )
+  }
 
   return (
     <Section title="Notas acopladas">
@@ -497,18 +604,7 @@ function EdgeInspector({ edge }: { edge: FlowEdge }): JSX.Element {
         <Swatches colors={EDGE_COLORS} value={data.color ?? EDGE_COLORS[0]} label="Cor da conexão" onPick={(c) => updateEdge(edge.id, { data: { color: c === EDGE_COLORS[0] ? undefined : c } })} />
       </Section>
       <Section title="Estilo da linha">
-        <div role="radiogroup" aria-label="Estilo da linha" className="grid grid-cols-2 gap-1.5">
-          {(
-            [
-              ['curve', 'Curva suave'],
-              ['orthogonal', 'Ortogonal']
-            ] as const
-          ).map(([value, label]) => (
-            <Button key={value} size="sm" role="radio" aria-checked={data.lineStyle === value} variant={data.lineStyle === value ? 'default' : 'outline'} onClick={() => updateEdge(edge.id, { data: { lineStyle: value } })}>
-              {label}
-            </Button>
-          ))}
-        </div>
+        <LineStyleControls edges={[edge]} />
       </Section>
       <Section title="Registro da mesa">
         <label className="flex items-center gap-2 text-sm">
@@ -517,6 +613,106 @@ function EdgeInspector({ edge }: { edge: FlowEdge }): JSX.Element {
         </label>
         <p className="text-xs text-muted-foreground">Caminhos percorridos ficam tracejados e animados no canvas.</p>
       </Section>
+    </>
+  )
+}
+
+const LINE_STYLES: Array<[EdgeLineStyle, string]> = [
+  ['curve', 'Curva suave'],
+  ['orthogonal', 'Ortogonal'],
+  ['straight', 'Reta'],
+  ['step', 'Em degraus']
+]
+
+/** Line style + manual route reset, for one connection or several at once. */
+function LineStyleControls({ edges }: { edges: FlowEdge[] }): JSX.Element {
+  const styles = new Set(edges.map((e) => e.data?.lineStyle ?? 'curve'))
+  const current = styles.size === 1 ? [...styles][0] : null
+  const bent = edges.filter((e) => e.data?.bend)
+  const apply = (patch: { lineStyle?: EdgeLineStyle; bend?: undefined }): void => {
+    const st = useFlow.getState()
+    st.beginInteraction()
+    for (const e of edges) st.updateEdgeSilently(e.id, patch)
+  }
+  return (
+    <div className="grid gap-2">
+      <div role="radiogroup" aria-label="Estilo da linha" className="grid grid-cols-2 gap-1.5">
+        {LINE_STYLES.map(([value, label]) => (
+          <Button key={value} size="sm" role="radio" aria-checked={current === value} variant={current === value ? 'default' : 'outline'} onClick={() => apply({ lineStyle: value })}>
+            {label}
+          </Button>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground">Com a conexão selecionada, arraste o ponto no meio da linha para ajustar o caminho. Dois cliques no ponto voltam ao caminho automático.</p>
+      {bent.length > 0 && (
+        <Button variant="outline" size="sm" onClick={() => apply({ bend: undefined })}>
+          Voltar ao caminho automático{edges.length > 1 ? ` (${bent.length})` : ''}
+        </Button>
+      )}
+    </div>
+  )
+}
+
+const ALIGN: Array<{ mode: AlignMode; label: string; icon: LucideIcon }> = [
+  { mode: 'left', label: 'Alinhar à esquerda', icon: AlignStartVertical },
+  { mode: 'center', label: 'Centralizar na vertical (mesma coluna)', icon: AlignCenterVertical },
+  { mode: 'right', label: 'Alinhar à direita', icon: AlignEndVertical },
+  { mode: 'top', label: 'Alinhar pelo topo', icon: AlignStartHorizontal },
+  { mode: 'middle', label: 'Alinhar pelo meio (mesma linha)', icon: AlignCenterHorizontal },
+  { mode: 'bottom', label: 'Alinhar pela base', icon: AlignEndHorizontal }
+]
+
+/** Several nodes (and/or connections) selected: align, distribute, restyle the lines between them. */
+function SelectionInspector({ nodes, edges }: { nodes: FlowNode[]; edges: FlowEdge[] }): JSX.Element {
+  const alignSelection = useFlow((s) => s.alignSelection)
+  const deleteSelection = useFlow((s) => s.deleteSelection)
+  const btn = (mode: AlignMode, label: string, Icon: LucideIcon, disabled = false): JSX.Element => (
+    <Button key={mode} variant="outline" size="icon" className="h-9 w-full" aria-label={label} title={label} disabled={disabled} onClick={() => alignSelection(mode)}>
+      <Icon />
+    </Button>
+  )
+  return (
+    <>
+      <div className="flex items-center justify-between border-b px-4 py-3">
+        <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">Seleção</p>
+          <h2 className="font-display text-lg font-bold">
+            {nodes.length > 0 && `${nodes.length} ${nodes.length === 1 ? 'nó' : 'nós'}`}
+            {nodes.length > 0 && edges.length > 0 && ' · '}
+            {edges.length > 0 && `${edges.length} ${edges.length === 1 ? 'conexão' : 'conexões'}`}
+          </h2>
+        </div>
+        <Button variant="outline" size="sm" onClick={deleteSelection}>
+          <Trash2 /> Excluir
+        </Button>
+      </div>
+      {nodes.length >= 2 && (
+        <Section title="Alinhar">
+          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Alinhar nós">
+            {ALIGN.map((a) => btn(a.mode, a.label, a.icon))}
+          </div>
+          <p className="text-xs text-muted-foreground">Esquerda, centro e direita deixam os nós numa mesma coluna; topo, meio e base, numa mesma linha.</p>
+        </Section>
+      )}
+      {nodes.length >= 2 && (
+        <Section title="Distribuir">
+          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Distribuir nós">
+            <Button variant="outline" size="sm" disabled={nodes.length < 3} onClick={() => alignSelection('spread-h')}>
+              <AlignHorizontalSpaceAround /> Na horizontal
+            </Button>
+            <Button variant="outline" size="sm" disabled={nodes.length < 3} onClick={() => alignSelection('spread-v')}>
+              <AlignVerticalSpaceAround /> Na vertical
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">Deixa o mesmo espaço entre os nós, mantendo os das pontas no lugar (a partir de 3 nós).</p>
+        </Section>
+      )}
+      {edges.length > 0 && (
+        <Section title="Estilo das conexões selecionadas">
+          <LineStyleControls edges={edges} />
+        </Section>
+      )}
+      <p className="px-4 py-3 text-xs text-muted-foreground">Shift + clique ou Shift + arrastar no vazio seleciona vários itens.</p>
     </>
   )
 }
@@ -530,10 +726,11 @@ export function FlowInspector(): JSX.Element | null {
   if (drawerEntityId) return <ReferenceDrawer entityId={drawerEntityId} onNavigate={(id) => useFlow.getState().setDrawerEntity(id)} onClose={() => useFlow.getState().setDrawerEntity(null)} />
   const single = selectedNodes.length === 1 && selectedEdges.length === 0 ? selectedNodes[0] : null
   const edge = selectedEdges.length === 1 && selectedNodes.length === 0 ? selectedEdges[0] : null
-  if (!single && !edge) return null
+  const many = selectedNodes.length + selectedEdges.length > 1
+  if (!single && !edge && !many) return null
   return (
     <aside aria-label="Inspetor" className="w-[340px] shrink-0 overflow-y-auto border-l bg-card/60">
-      {single ? <NodeInspector key={single.id} node={single} /> : edge ? <EdgeInspector key={edge.id} edge={edge} /> : null}
+      {single ? <NodeInspector key={single.id} node={single} /> : edge ? <EdgeInspector key={edge.id} edge={edge} /> : <SelectionInspector nodes={selectedNodes} edges={selectedEdges} />}
     </aside>
   )
 }

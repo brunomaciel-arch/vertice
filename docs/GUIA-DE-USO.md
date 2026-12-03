@@ -27,6 +27,16 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
 
 - Imagens coladas ou arrastadas no canvas vão para `assets/images/` e o fluxo guarda só o caminho.
 - O texto dos nós entra no índice de backlinks e na busca do Ctrl+K.
+- **Checklists** (`[ ]` no começo da linha) podem ser marcados direto no cartão da cena, do teste ou da nota; o
+  editor do inspetor acompanha.
+- **Notas acopladas**: no inspetor, arraste pela alça ⋮⋮ para reordenar (inclusive entre "acima" e "abaixo" da cena)
+  ou use ↑ ↓ e ⇅. Ao adicionar, editar ou mover notas de cima, o cartão cresce para cima e o título da cena fica
+  parado no lugar.
+- **Conexões**: quatro estilos de linha (curva suave, ortogonal, reta, em degraus). Com a conexão selecionada, arraste
+  o ponto no meio da linha para ajustar o caminho; dois cliques no ponto voltam ao caminho automático. Selecionando
+  várias conexões, o estilo vale para todas. "Organizar" refaz os caminhos.
+- **Alinhar e distribuir**: com 2 ou mais nós selecionados, o inspetor alinha à esquerda, ao centro ou à direita (mesma
+  coluna) e pelo topo, meio ou base (mesma linha). Com 3 ou mais, "Distribuir" deixa o mesmo espaço entre eles.
 
 ### Atalhos do canvas
 
@@ -34,7 +44,7 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
 - `Delete` / `Backspace`: exclui o que estiver selecionado
 - `Ctrl+Z` / `Ctrl+Shift+Z` (ou `Ctrl+Y`): desfazer / refazer
 - `Ctrl+V` com uma imagem copiada: vira um nó Imagem
-- `Shift` + clique: seleciona vários nós
+- `Shift` + clique ou `Shift` + arrastar no fundo: seleciona vários nós e conexões
 - `Esc`: fecha o painel de referência de uma entidade
 - Seta no cabeçalho do Teste (ou "Saídas Sucesso e Falha" no inspetor): põe as saídas para baixo ou para a direita; as conexões do teste se reajustam sozinhas
 - O Teste tem três pontos de entrada: em cima, à esquerda e no lado livre (direita quando as saídas estão embaixo, embaixo quando estão à direita). Ao virar as saídas, a conexão que estava no lado ocupado passa para o lado que ficou livre

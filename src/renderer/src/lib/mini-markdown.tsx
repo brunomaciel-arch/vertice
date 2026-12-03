@@ -100,6 +100,22 @@ export function EntityChip({ id, onOpen, onRemove }: { id: string; onOpen: (id: 
 
 /* ------------------------------ inline parse ------------------------------ */
 
+const NAMED_ENTITIES: Record<string, string> = { nbsp: '\u00a0', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'" }
+
+/** The Markdown serializer writes some characters as HTML entities (&nbsp; for empty lines, &amp;, &lt;…). */
+export function decodeEntities(text: string): string {
+  return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+|#39);/gi, (m, code: string) => {
+    const lower = code.toLowerCase()
+    if (lower in NAMED_ENTITIES) return NAMED_ENTITIES[lower]
+    const n = lower.startsWith('#x') ? parseInt(lower.slice(2), 16) : lower.startsWith('#') ? parseInt(lower.slice(1), 10) : NaN
+    return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m
+  })
+}
+
+/** An empty paragraph kept by the editor (several Enters in a row). */
+const BLANK_LINE = /^\s*(&nbsp;|&#160;|&#xa0;|\u00a0|<br\s*\/?>)+\s*$/i
+const plain = (t: string): string => decodeEntities(t.replace(/\\([_*[\]~`])/g, '$1'))
+
 const INLINE = /\[@([^\]]*)\]\(entity:([a-f0-9-]{36})\)|\[([^\]]+)\]\((https?:[^)\s]+)\)|\*\*(.+?)\*\*|~~(.+?)~~|`([^`]+)`|(?<![*\w])\*([^*\n]+?)\*(?!\*)|(?<![\w_])_([^_\n]+?)_(?![\w_])/g
 
 function renderInline(text: string, onOpen?: (id: string) => void, keyPrefix = 'i'): ReactNode[] {
@@ -108,17 +124,17 @@ function renderInline(text: string, onOpen?: (id: string) => void, keyPrefix = '
   let n = 0
   for (const m of text.matchAll(INLINE)) {
     const idx = m.index ?? 0
-    if (idx > last) out.push(text.slice(last, idx).replace(/\\([_*[\]~`])/g, '$1'))
+    if (idx > last) out.push(plain(text.slice(last, idx)))
     const key = `${keyPrefix}${n++}`
     if (m[2]) out.push(<MentionChip key={key} id={m[2]} label={m[1]} onOpen={onOpen} />)
     else if (m[4]) out.push(<a key={key} href={m[4]} target="_blank" rel="noopener noreferrer" className="nodrag text-primary underline">{m[3]}</a>)
     else if (m[5]) out.push(<strong key={key}>{renderInline(m[5], onOpen, key)}</strong>)
-    else if (m[6]) out.push(<s key={key}>{m[6]}</s>)
-    else if (m[7]) out.push(<code key={key} className="rounded bg-muted px-1 font-mono text-[0.85em]">{m[7]}</code>)
-    else if (m[8] || m[9]) out.push(<em key={key}>{m[8] ?? m[9]}</em>)
+    else if (m[6]) out.push(<s key={key}>{renderInline(m[6], onOpen, key)}</s>)
+    else if (m[7]) out.push(<code key={key} className="rounded bg-muted px-1 font-mono text-[0.85em]">{decodeEntities(m[7])}</code>)
+    else if (m[8] || m[9]) out.push(<em key={key}>{renderInline(m[8] ?? m[9], onOpen, key)}</em>)
     last = idx + m[0].length
   }
-  if (last < text.length) out.push(text.slice(last).replace(/\\([_*[\]~`])/g, '$1'))
+  if (last < text.length) out.push(plain(text.slice(last)))
   return out
 }
 
@@ -151,6 +167,13 @@ export function MiniMarkdown({ text, onOpenEntity, onChangeText, className, empt
       continue
     }
     const key = `b${k++}`
+
+    // extra Enters in the editor: keep the empty line, never show "&nbsp;"
+    if (BLANK_LINE.test(line)) {
+      blocks.push(<div key={key} aria-hidden="true" className="h-[1.1em]" />)
+      i++
+      continue
+    }
 
     const heading = /^(#{1,6})\s+(.*)$/.exec(line)
     if (heading) {
@@ -238,7 +261,7 @@ export function MiniMarkdown({ text, onOpenEntity, onChangeText, className, empt
     }
 
     const para: string[] = []
-    while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|\s*[-*+]\s|\s*\d+[.)]\s|>|!\[)/.test(lines[i])) {
+    while (i < lines.length && lines[i].trim() && !BLANK_LINE.test(lines[i]) && !/^(#{1,6}\s|\s*[-*+]\s|\s*\d+[.)]\s|>|!\[)/.test(lines[i])) {
       para.push(lines[i])
       i++
     }
