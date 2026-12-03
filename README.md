@@ -100,8 +100,7 @@ instalador não leva `node_modules`.
 
 ## Licença
 
-Defina aqui a licença do projeto (veja [choosealicense.com](https://choosealicense.com)). Enquanto não houver um
-arquivo `LICENSE`, todos os direitos ficam reservados ao autor.
+Enquanto não houver um arquivo `LICENSE`, todos os direitos ficam reservados ao autor.
 
 ---
 
