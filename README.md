@@ -58,7 +58,7 @@ executáveis, e a interface roda isolada do sistema. Detalhes e como relatar uma
 Pré-requisito: [Node.js](https://nodejs.org) 22.12 ou mais novo (LTS). Confira com `node -v`.
 
 ```powershell
-git clone <url-deste-repositório> vertice
+git clone https://github.com/brunomaciel-arch/vertice vertice
 cd vertice
 npm install
 npm run dev
