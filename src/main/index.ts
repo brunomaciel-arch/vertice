@@ -1,9 +1,9 @@
-import { app, BrowserWindow, ipcMain, Menu, net, protocol } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, protocol } from 'electron'
 import { IPC } from '@shared/ipc'
 import appIcon from '../../resources/icon.png?asset'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { ALLOWED_ASSET_EXT, resolveAssetRequest } from './assets'
+import { assetResponse } from './asset-response'
 import { registerIpc } from './ipc'
 import { onGmClosed } from './players'
 import { getSettings, migrateLegacySettings } from './settings'
@@ -108,12 +108,7 @@ if (!app.requestSingleInstanceLock()) {
         const abs = resolveAssetRequest(url.hostname, rel)
         // only the media types the app imports; never HTML or scripts, even if a .zip smuggled them in
         if (!ALLOWED_ASSET_EXT.has(path.extname(abs).toLowerCase())) return new Response('Not found', { status: 404 })
-        const res = await net.fetch(pathToFileURL(abs).toString())
-        const headers = new Headers(res.headers)
-        headers.set('X-Content-Type-Options', 'nosniff')
-        // an SVG opened on its own must not run scripts
-        headers.set('Content-Security-Policy', "default-src 'none'; img-src vault-asset: data:; style-src 'unsafe-inline'; media-src vault-asset:")
-        return new Response(res.body, { status: res.status, headers })
+        return await assetResponse(abs, request.headers.get('range'))
       } catch {
         return new Response('Not found', { status: 404 })
       }

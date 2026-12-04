@@ -9,6 +9,7 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
 - `Ctrl+K`: busca global (entidades, apelidos, tags, diário, ideias e texto dentro das páginas)
 - `Ctrl+S`: grava agora tudo o que estiver pendente (o salvamento automático acontece em cerca de 1 s)
 - `@` no editor: menciona uma entidade
+- `Ctrl+\`: recolhe/expande o menu lateral (também pelo `Ctrl+K`)
 - Botão direito em qualquer lista lateral (Wiki, Ideias, Diário, Fluxos e pastas, Genealogia, Cartografia, Fichas,
   templates e Bestiário): Abrir, Renomear, Duplicar, Excluir e as ações próprias de cada item. O menu "⋯" mostra as
   mesmas ações.
@@ -129,16 +130,27 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
 - **Grade**: quadrada, hexagonal ou nenhuma; tamanho, deslocamento, unidade por célula e "Calibrar pela imagem"
   (arraste um retângulo sobre uma célula desenhada no mapa).
 - **Névoa de guerra**: pincel ou retângulo, revelar ou esconder; "Cobrir tudo" / "Revelar tudo". O mestre vê a
-  névoa translúcida; os jogadores veem preto.
+  névoa translúcida; os jogadores veem preto. Com a ferramenta `F`, **arrastar pinta** e **um clique sem arrastar
+  seleciona** a área já pintada naquele ponto: o painel troca entre Revelar e Esconder, e `Delete` ou "Excluir área"
+  apaga. `Shift` + clique seleciona várias áreas.
 - **Paredes e luz**: `W` desenha paredes encadeadas (Enter ou botão direito termina), `D` cria portas, `L` põe luzes.
   Com a iluminação dinâmica ligada, só o que a luz alcança aparece; paredes e portas fechadas bloqueiam.
   Portas: um clique seleciona (o painel tem "Aberta" e "Excluir porta"); dois cliques abrem/fecham.
   Luzes podem ser fixadas a um token (painel da luz → "Fixar a um token", painel do token → "Luz do token", ou
   clique num token com a ferramenta `L`): acompanham o token e somem para os jogadores se ele estiver oculto.
+  A **cor** da luz tinge de verdade o que ela ilumina (nas duas janelas); "Cor" regula a intensidade do tom
+  (0% = luz branca) e o círculo tracejado abre um seletor para qualquer cor.
+- **Régua** (`M`): arraste para medir de A a B, ou **clique** para começar e vá clicando: cada clique marca um ponto
+  e a distância total soma todos os trechos (o rótulo mostra o total e o trecho atual). Dois cliques, botão direito ou
+  `Enter` terminam; `Backspace` desfaz o último ponto; `Esc` apaga. Os jogadores veem a régua.
+- **Régua inteligente** (botão da régua com um ponto, ao lado de Desfazer): ao arrastar um token, mostra a distância
+  percorrida até onde ele vai parar, também para os jogadores (menos tokens ocultos).
 - **Teatro da Mente**: cenário + retratos (arraste entidades para o palco; clique para destacar quem fala) + legenda.
 - **Iniciativa**: adiciona tokens, rola usando a fórmula (padrão `1d20 + @{Iniciativa}` da ficha; sem ficha, `1d20`),
   ordena, avança turnos e rodadas; o token da vez brilha nas duas janelas. As rolagens vão para o histórico.
-- **Sons**: músicas (uma por vez), ambientes (se somam) e efeitos; volume por faixa e geral. Tocam neste computador.
+- **Sons**: músicas (uma por vez), ambientes e efeitos (se somam); volume por faixa e geral. Tocam neste computador.
+  ▶ toca/pausa (mostra "carregando" até o som começar de fato) e continua do mesmo ponto; ■ para e volta ao início;
+  a barra mostra o tempo atual e a duração e permite pular para qualquer ponto.
 - **Fluxo de Campanha**: o nó Cena tem "Ligar ao VTT" / "Ativar no VTT"; ativar abre a cena e mostra aos jogadores.
 
 ### Atalhos da Mesa virtual

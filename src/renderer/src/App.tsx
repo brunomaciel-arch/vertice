@@ -31,6 +31,13 @@ export default function App(): JSX.Element {
         })
         return
       }
+      // Ctrl+\ collapses/expands the sidebar (US "\" key or the ABNT2 key left of Z)
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.key === '\\' || event.code === 'Backslash' || event.code === 'IntlBackslash')) {
+        if (!useApp.getState().vault) return
+        event.preventDefault()
+        useApp.getState().toggleSidebar()
+        return
+      }
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
         const state = useApp.getState()
         if (!state.vault) return

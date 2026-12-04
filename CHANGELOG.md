@@ -3,6 +3,23 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões seguem
 [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.1.0] — 2026-12-04
+
+### Geral
+- `Ctrl+\` recolhe e expande o menu lateral (e o comando correspondente no `Ctrl+K`).
+
+### Mesa virtual
+- Luzes com **cor real**: a área iluminada ganha o tom da luz, para o mestre e para os jogadores; intensidade ajustável
+  e seletor de qualquer cor.
+- **Régua com vários pontos**: cada clique marca um ponto e o total soma todos os trechos; dois cliques, botão direito
+  ou Enter terminam; Backspace desfaz o último ponto. Arrastar continua medindo de A a B.
+- **Régua inteligente**: arrastar um token mostra a distância percorrida (pode ser desligada na barra).
+- **Áreas de névoa selecionáveis**: um clique com a ferramenta Névoa seleciona a área; dá para revelar, esconder ou excluir.
+- **Trilha sonora**: barra de progresso com tempo atual e duração (clique/arraste para pular), pausar e continuar do mesmo
+  ponto, botão de parar e indicação de carregamento. O botão sempre mostra o estado real do áudio.
+- Áudios e vídeos agora são servidos com suporte a intervalos (HTTP Range): pular para qualquer ponto funciona e
+  arquivos longos começam mais rápido.
+
 ## [1.0.1] — 2026-12-03
 
 ### Fluxo de Campanha

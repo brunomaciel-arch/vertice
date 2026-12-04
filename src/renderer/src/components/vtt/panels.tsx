@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Dices, Eye, EyeOff, ImagePlus, Lightbulb, Music, Pause, Play, Plus, Repeat, ScrollText, Square, Swords, Trash2, UserPlus, Volume2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Dices, Eye, EyeOff, ImagePlus, Lightbulb, Loader2, Music, Pause, Play, Plus, Repeat, ScrollText, Square, Swords, Trash2, UserPlus, Volume2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { InitiativeEntry, SoundTrack, VttLight, VttScene, VttToken } from '@shared/types'
 import { TOKEN_COLORS } from '@shared/vtt-model'
@@ -8,7 +8,7 @@ import { Input } from '@renderer/components/ui/input'
 import { NumField } from '@renderer/components/sheet/fields'
 import { checkRoll } from '@renderer/components/sheet/context'
 import { evaluateSheet } from '@renderer/lib/sheet-eval'
-import { playTrack, setTrackVolume, stopAll, stopTrack, useSound } from '@renderer/lib/soundboard'
+import { formatTime, pauseTrack, playTrack, seekTrack, setTrackLoop, setTrackVolume, stopAll, stopTrack, useSound } from '@renderer/lib/soundboard'
 import { pinPlayersView } from '@renderer/lib/vtt-sync'
 import { removeTokens, resolveToken, setTokenBar, sheetConditions, sheetOf, toggleTokenCondition } from '@renderer/lib/vtt-tokens'
 import { connectedWalls } from '@renderer/lib/vtt-geometry'
@@ -232,6 +232,7 @@ export function ScenePanel({ worldId, scene }: { worldId: string; scene: VttScen
                 <span className="w-10 text-right tabular-nums">{fogBrush.radius}</span>
               </label>
             )}
+            <p className="text-[11px] text-muted-foreground">Arraste para pintar. Um clique sem arrastar, com a ferramenta Névoa (F), seleciona a área já pintada naquele ponto para escondê-la, revelá-la ou excluí-la.</p>
             <div className="flex gap-1.5">
               <Button variant="outline" size="sm" className="flex-1" onClick={() => mutate((s) => ({ ...s, fog: { enabled: true, ops: [] } }))}>
                 <EyeOff /> Cobrir tudo
@@ -243,7 +244,7 @@ export function ScenePanel({ worldId, scene }: { worldId: string; scene: VttScen
                 onClick={() => {
                   const w = Math.max(scene.mapWidth, 20000)
                   const h = Math.max(scene.mapHeight, 20000)
-                  mutate((s) => ({ ...s, fog: { enabled: true, ops: [{ op: 'reveal', shape: 'rect', points: [-w, -h, w * 2, h * 2], radius: 1 }] } }))
+                  mutate((s) => ({ ...s, fog: { enabled: true, ops: [{ id: uid(), op: 'reveal', shape: 'rect', points: [-w, -h, w * 2, h * 2], radius: 1 }] } }))
                 }}
               >
                 <Eye /> Revelar tudo
@@ -469,7 +470,15 @@ function LightFields({ l, set }: { l: VttLight; set: (p: Partial<VttLight>) => v
         {LIGHT_COLORS.map((c) => (
           <button key={c} type="button" role="radio" aria-checked={l.color === c} aria-label={`Cor da luz ${c}`} onClick={() => set({ color: c })} className={cn('size-5 rounded-full border-2', l.color === c ? 'border-foreground' : 'border-transparent')} style={{ background: c }} />
         ))}
+        <label title="Outra cor" className={cn('relative size-5 cursor-pointer overflow-hidden rounded-full border-2', LIGHT_COLORS.includes(l.color) ? 'border-dashed border-muted-foreground' : 'border-foreground')} style={{ background: LIGHT_COLORS.includes(l.color) ? 'conic-gradient(#ef476f, #ffd166, #06d6a0, #8ecae6, #c77dff, #ef476f)' : l.color }}>
+          <input type="color" aria-label="Escolher outra cor de luz" value={l.color} onChange={(e) => set({ color: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" />
+        </label>
       </div>
+      <label className="flex items-center gap-2 text-xs">
+        <span className="shrink-0 text-muted-foreground">Cor</span>
+        <input type="range" aria-label="Intensidade da cor da luz" min={0} max={1} step={0.05} value={l.intensity ?? 0.5} onChange={(e) => set({ intensity: Number(e.target.value) })} className="min-w-0 flex-1 accent-[hsl(var(--primary))]" />
+        <span className="w-8 text-right tabular-nums text-muted-foreground">{Math.round((l.intensity ?? 0.5) * 100)}%</span>
+      </label>
     </div>
   )
 }
@@ -658,7 +667,7 @@ const KIND_LABEL: Record<SoundTrack['kind'], string> = { music: 'Música', ambie
 export function SoundPanel({ worldId }: { worldId: string }): JSX.Element {
   const board = useVtt((s) => s.soundboard)
   const loaded = useVtt((s) => s.soundLoaded)
-  const playing = useSound((s) => s.playing)
+  const states = useSound((s) => s.tracks)
   const master = useSound((s) => s.master)
   useEffect(() => {
     void v().loadSoundboard()
@@ -700,17 +709,45 @@ export function SoundPanel({ worldId }: { worldId: string }): JSX.Element {
         {loaded && board.tracks.length === 0 && <p className="text-xs text-muted-foreground">Os arquivos são copiados para Arquivos (assets/audio) e tocam neste computador.</p>}
         <ul className="grid gap-2">
           {board.tracks.map((t) => {
-            const on = !!playing[t.id]
+            const st = states[t.id]
+            const status = st?.status
+            const busy = status === 'loading'
+            const on = status === 'playing' || busy
             return (
-              <li key={t.id} className={cn('grid gap-1 rounded-md border p-2', on && 'border-primary bg-primary/5')}>
+              <li key={t.id} data-track={t.id} data-status={status ?? 'stopped'} className={cn('grid gap-1 rounded-md border p-2', st && 'border-primary bg-primary/5')}>
                 <div className="flex items-center gap-1.5">
-                  <Button size="icon" variant={on ? 'default' : 'outline'} className="size-7 shrink-0" aria-label={on ? `Parar ${t.name}` : `Tocar ${t.name}`} onClick={() => (on ? stopTrack(t.id) : playTrack(worldId, t))}>
-                    {on ? <Pause /> : <Play />}
+                  <Button
+                    size="icon"
+                    variant={on ? 'default' : 'outline'}
+                    className="size-7 shrink-0"
+                    aria-label={on ? `Pausar ${t.name}` : status === 'paused' ? `Continuar ${t.name}` : `Tocar ${t.name}`}
+                    title={busy ? 'Carregando…' : on ? 'Pausar' : status === 'paused' ? 'Continuar' : 'Tocar'}
+                    onClick={() => (on ? pauseTrack(t.id) : playTrack(worldId, t))}
+                  >
+                    {busy ? <Loader2 className="animate-spin" /> : on ? <Pause /> : <Play />}
+                  </Button>
+                  <Button size="icon" variant="ghost" className="size-7 shrink-0" aria-label={`Parar ${t.name}`} title="Parar (volta ao início)" disabled={!st} onClick={() => stopTrack(t.id)}>
+                    <Square className="size-3.5" />
                   </Button>
                   <input aria-label="Nome da faixa" value={t.name} maxLength={80} onChange={(e) => update(t.id, { name: e.target.value })} className="h-7 min-w-0 flex-1 rounded border border-transparent bg-transparent px-1 text-sm hover:border-input focus:border-input" />
                   <button type="button" aria-label={`Remover ${t.name}`} className="rounded p-1 text-muted-foreground hover:text-destructive" onClick={() => { stopTrack(t.id); v().updateSoundboard((b) => ({ ...b, tracks: b.tracks.filter((x) => x.id !== t.id) })) }}>
                     <Trash2 className="size-3.5" />
                   </button>
+                </div>
+                <div className="flex items-center gap-1.5 text-[11px] tabular-nums text-muted-foreground">
+                  <span className="w-9 text-right" data-track-time>{formatTime(st?.time ?? 0)}</span>
+                  <input
+                    type="range"
+                    aria-label={`Posição de ${t.name}`}
+                    min={0}
+                    max={st?.duration || 1}
+                    step={0.1}
+                    value={st ? Math.min(st.time, st.duration || st.time) : 0}
+                    disabled={!st || !st.duration}
+                    onChange={(e) => seekTrack(t.id, Number(e.target.value))}
+                    className="min-w-0 flex-1 accent-[hsl(var(--primary))] disabled:opacity-40"
+                  />
+                  <span className="w-9" data-track-duration>{st?.duration ? formatTime(st.duration) : '--:--'}</span>
                 </div>
                 <div className="flex items-center gap-1.5 text-xs">
                   <select aria-label={`Tipo de ${t.name}`} value={t.kind} onChange={(e) => update(t.id, { kind: e.target.value as SoundTrack['kind'], loop: e.target.value !== 'effect' })} className="h-6 rounded border bg-background px-1">
@@ -720,16 +757,27 @@ export function SoundPanel({ worldId }: { worldId: string }): JSX.Element {
                       </option>
                     ))}
                   </select>
-                  <button type="button" aria-pressed={t.loop} aria-label="Repetir" title="Repetir" onClick={() => update(t.id, { loop: !t.loop })} className={cn('rounded border p-0.5', t.loop ? 'border-primary text-primary' : 'text-muted-foreground')}>
+                  <button
+                    type="button"
+                    aria-pressed={t.loop}
+                    aria-label="Repetir"
+                    title="Repetir"
+                    onClick={() => {
+                      update(t.id, { loop: !t.loop })
+                      setTrackLoop(t.id, !t.loop)
+                    }}
+                    className={cn('rounded border p-0.5', t.loop ? 'border-primary text-primary' : 'text-muted-foreground')}
+                  >
                     <Repeat className="size-3.5" />
                   </button>
+                  <Volume2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
                   <input type="range" aria-label={`Volume de ${t.name}`} min={0} max={1} step={0.05} value={t.volume} onChange={(e) => { update(t.id, { volume: Number(e.target.value) }); setTrackVolume(t.id, Number(e.target.value)) }} className="min-w-0 flex-1 accent-[hsl(var(--primary))]" />
                 </div>
               </li>
             )
           })}
         </ul>
-        <p className="text-[11px] text-muted-foreground">Música toca uma por vez; ambientes se somam; efeitos podem se sobrepor.</p>
+        <p className="text-[11px] text-muted-foreground">Música toca uma por vez; ambientes e efeitos se somam. ▶ pausa e continua do mesmo ponto; ■ para e volta ao início; arraste a barra para pular.</p>
       </Section>
     </div>
   )
@@ -804,6 +852,36 @@ export function WallPanel({ scene, wallId }: { scene: VttScene; wallId: string }
   )
 }
 
+/** One or more fog areas picked with the fog tool: flip them between revealed/hidden, or delete them. */
+export function FogPanel({ scene, ids }: { scene: VttScene; ids: string[] }): JSX.Element | null {
+  const mutate = useVtt((s) => s.mutate)
+  const ops = scene.fog.ops.filter((o) => ids.includes(o.id))
+  if (ops.length === 0) return null
+  const allRevealed = ops.every((o) => o.op === 'reveal')
+  const allHidden = ops.every((o) => o.op === 'hide')
+  const setOp = (op: 'reveal' | 'hide'): void => mutate((s) => ({ ...s, fog: { ...s.fog, ops: s.fog.ops.map((o) => (ids.includes(o.id) ? { ...o, op } : o)) } }))
+  const what = ops.length === 1 ? (ops[0].shape === 'rect' ? 'Retângulo' : 'Pincelada') : `${ops.length} áreas`
+  return (
+    <Section title="Área de névoa">
+      <p className="text-sm font-medium" data-fog-summary>
+        {what} · {allRevealed ? 'revelada' : allHidden ? 'escondida' : 'misto'}
+      </p>
+      <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Estado da área de névoa">
+        <Button size="sm" role="radio" aria-checked={allRevealed} variant={allRevealed ? 'default' : 'outline'} onClick={() => setOp('reveal')}>
+          <Eye /> Revelar
+        </Button>
+        <Button size="sm" role="radio" aria-checked={allHidden} variant={allHidden ? 'default' : 'outline'} onClick={() => setOp('hide')}>
+          <EyeOff /> Esconder
+        </Button>
+      </div>
+      <p className="text-[11px] text-muted-foreground">As áreas se sobrepõem na ordem em que foram pintadas: uma pintada depois cobre as anteriores. Shift + clique (com a ferramenta Névoa) seleciona mais de uma.</p>
+      <Button variant="ghost" size="sm" className="text-destructive" onClick={deleteSelection}>
+        <Trash2 /> {ops.length === 1 ? 'Excluir área' : 'Excluir áreas'}
+      </Button>
+    </Section>
+  )
+}
+
 /** Several things selected at once (box selection, Shift+click, triple click on a wall). */
 export function SelectionPanel({ scene, selection }: { scene: VttScene; selection: VttSelection }): JSX.Element {
   const mutate = useVtt((s) => s.mutate)
@@ -813,7 +891,8 @@ export function SelectionPanel({ scene, selection }: { scene: VttScene; selectio
     selection.tokens.length && `${selection.tokens.length} token${selection.tokens.length === 1 ? '' : 's'}`,
     walls && `${walls} parede${walls === 1 ? '' : 's'}`,
     doors && `${doors} porta${doors === 1 ? '' : 's'}`,
-    selection.lights.length && `${selection.lights.length} luz${selection.lights.length === 1 ? '' : 'es'}`
+    selection.lights.length && `${selection.lights.length} luz${selection.lights.length === 1 ? '' : 'es'}`,
+    selection.fog.length && `${selection.fog.length} área${selection.fog.length === 1 ? '' : 's'} de névoa`
   ].filter(Boolean)
   const ids = new Set(selection.tokens)
   const allHidden = selection.tokens.length > 0 && scene.tokens.filter((t) => ids.has(t.id)).every((t) => t.hidden)

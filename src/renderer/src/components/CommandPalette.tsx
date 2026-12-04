@@ -23,7 +23,8 @@ import {
   ScrollText,
   Skull,
   Dices,
-  Grid3x3
+  Grid3x3,
+  PanelLeft
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { SearchHit } from '@shared/types'
@@ -142,6 +143,7 @@ export function CommandPalette(): JSX.Element {
       { id: 'new-world', label: 'Novo mundo', keywords: 'criar', icon: <Plus />, run: () => app().openWorldDialog({ mode: 'create' }) },
       { id: 'import', label: 'Importar mundo (.zip)', keywords: 'backup', icon: <PackageOpen />, run: () => app().importWorld() },
       { id: 'theme', label: 'Alternar tema claro/escuro', keywords: 'aparencia', icon: <Moon />, run: () => app().toggleTheme() },
+      { id: 'sidebar', label: 'Recolher/expandir menu lateral (Ctrl+\\)', keywords: 'barra lateral sidebar esconder', icon: <PanelLeft />, run: () => app().toggleSidebar() },
       { id: 'vault-open', label: 'Abrir pasta do Vault', icon: <FolderOpen />, run: () => window.api.vault.reveal().catch((e: Error) => toast.error(e.message)) },
       { id: 'vault-switch', label: 'Trocar de Vault', icon: <LogOut />, run: () => app().closeVault() }
     )

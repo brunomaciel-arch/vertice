@@ -35,7 +35,7 @@ import { ActionsContextMenu } from '@renderer/components/ItemMenu'
 import { ReferenceDrawer } from '@renderer/components/ReferenceDrawer'
 import { VirtualList } from '@renderer/components/VirtualList'
 import { ENTITY_DRAG_TYPE, requestFit, VttCanvas } from '@renderer/components/vtt/VttCanvas'
-import { InitiativePanel, LightPanel, pickMap, ScenePanel, SelectionPanel, SoundPanel, TokenPanel, WallPanel } from '@renderer/components/vtt/panels'
+import { InitiativePanel, FogPanel, LightPanel, pickMap, ScenePanel, SelectionPanel, SoundPanel, TokenPanel, WallPanel } from '@renderer/components/vtt/panels'
 import { entitySearchText, matchesQuery } from '@renderer/lib/entity-meta'
 import { vttSceneActions } from '@renderer/lib/item-actions'
 import { cn } from '@renderer/lib/utils'
@@ -192,6 +192,7 @@ export function VttView(): JSX.Element {
   const canRedo = useVtt((s) => s.future.length > 0)
   const playersOpen = useVtt((s) => s.playersOpen)
   const followCamera = useVtt((s) => s.followCamera)
+  const measureOnDrag = useVtt((s) => s.measureOnDrag)
   const blackout = useVtt((s) => s.blackout)
   const [newOpen, setNewOpen] = useState(false)
   const [listOpen, setListOpen] = useState(true)
@@ -261,6 +262,18 @@ export function VttView(): JSX.Element {
                   </button>
                 ))}
               </div>
+              <Button
+                variant={measureOnDrag ? 'secondary' : 'ghost'}
+                size="icon"
+                aria-pressed={measureOnDrag}
+                aria-label="Régua inteligente: medir ao arrastar tokens"
+                title={measureOnDrag ? 'Régua inteligente ligada: arrastar um token mostra a distância percorrida' : 'Régua inteligente desligada'}
+                onClick={() => v().setMeasureOnDrag(!measureOnDrag)}
+                className="relative"
+              >
+                <Ruler />
+                <span className={cn('absolute bottom-0.5 right-0.5 size-1.5 rounded-full', measureOnDrag ? 'bg-primary' : 'bg-muted-foreground/40')} aria-hidden="true" />
+              </Button>
               <Button variant="ghost" size="icon" aria-label="Desfazer" title="Desfazer (Ctrl+Z)" disabled={!canUndo} onClick={() => v().undo()}>
                 <Undo2 />
               </Button>
@@ -328,7 +341,9 @@ export function VttView(): JSX.Element {
             <div className="min-h-0 flex-1 overflow-y-auto">
               {tab === 'scene' && <ScenePanel worldId={worldId} scene={scene} />}
               {tab === 'token' &&
-                (selectionSize(selection) > 1 ? (
+                (selection.fog.length > 0 && selectionSize(selection) === selection.fog.length ? (
+                  <FogPanel scene={scene} ids={selection.fog} />
+                ) : selectionSize(selection) > 1 ? (
                   <SelectionPanel scene={scene} selection={selection} />
                 ) : selection.tokens.length === 1 ? (
                   <TokenPanel scene={scene} tokenId={selection.tokens[0]} onOpenEntity={setDrawerId} />

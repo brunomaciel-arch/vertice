@@ -38,6 +38,8 @@ interface Props {
   showEditing?: boolean
   selectedWalls?: string[]
   selectedLights?: string[]
+  /** Fog areas to outline (GM). */
+  selectedFog?: string[]
   /** Box selection in map pixels: x0, y0, x1, y1. */
   selectionBox?: number[] | null
   draftWall?: number[] | null
@@ -77,7 +79,7 @@ function drawFog(ctx: CanvasRenderingContext2D, ops: FogOp[], extra: FogOp | nul
   ctx.setTransform(1, 0, 0, 1, 0, 0)
 }
 
-function drawDarkness(ctx: CanvasRenderingContext2D, darkness: number, lights: Array<{ x: number; y: number; r: number; poly: number[] }>, cam: Camera, w: number, h: number): void {
+function drawDarkness(ctx: CanvasRenderingContext2D, darkness: number, lights: LitArea[], cam: Camera, w: number, h: number): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.globalCompositeOperation = 'source-over'
   ctx.clearRect(0, 0, w, h)
@@ -92,6 +94,45 @@ function drawDarkness(ctx: CanvasRenderingContext2D, darkness: number, lights: A
     g.addColorStop(0.6, 'rgba(0,0,0,0.95)')
     g.addColorStop(1, 'rgba(0,0,0,0)')
     ctx.fillStyle = g
+    ctx.beginPath()
+    ctx.moveTo(l.poly[0], l.poly[1])
+    for (let i = 2; i < l.poly.length; i += 2) ctx.lineTo(l.poly[i], l.poly[i + 1])
+    ctx.closePath()
+    ctx.fill()
+  }
+  ctx.globalCompositeOperation = 'source-over'
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+}
+
+/** "#ffd166" → [255, 209, 102]. */
+function rgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+  const n = m ? parseInt(m[1], 16) : 0xffffff
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+type LitArea = { x: number; y: number; r: number; poly: number[]; color: string; intensity: number }
+
+/**
+ * Coloured light: each light paints its colour inside its visibility polygon, strongest at the centre. This layer is
+ * composited over the map with mix-blend-mode "overlay", so the map keeps its detail and takes the light's hue.
+ */
+function drawTint(ctx: CanvasRenderingContext2D, lights: LitArea[], cam: Camera, w: number, h: number): void {
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.globalCompositeOperation = 'source-over'
+  ctx.clearRect(0, 0, w, h)
+  ctx.setTransform(cam.z, 0, 0, cam.z, cam.x, cam.y)
+  // overlapping lights add up (a red and a blue light make purple)
+  ctx.globalCompositeOperation = 'lighter'
+  for (const l of lights) {
+    if (l.poly.length < 6 || l.intensity <= 0) continue
+    const [r, g, b] = rgb(l.color)
+    const a = Math.min(1, l.intensity)
+    const grad = ctx.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.r)
+    grad.addColorStop(0, `rgba(${r},${g},${b},${a})`)
+    grad.addColorStop(0.55, `rgba(${r},${g},${b},${a * 0.7})`)
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`)
+    ctx.fillStyle = grad
     ctx.beginPath()
     ctx.moveTo(l.poly[0], l.poly[1])
     for (let i = 2; i < l.poly.length; i += 2) ctx.lineTo(l.poly[i], l.poly[i + 1])
@@ -256,6 +297,7 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
     showEditing,
     selectedWalls,
     selectedLights,
+    selectedFog,
     selectionBox,
     draftWall,
     onTokenPointerDown,
@@ -267,6 +309,7 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
   ref
 ) {
   const gridRef = useRef<HTMLCanvasElement>(null)
+  const tintRef = useRef<HTMLCanvasElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
   const fogBuf = useRef<HTMLCanvasElement | null>(null)
   const darkBuf = useRef<HTMLCanvasElement | null>(null)
@@ -279,12 +322,12 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
   // light sources (attached lights follow their token); visibility polygons only change with walls/lights/tokens
   const lights = useMemo(() => {
     if (!scene.lighting.enabled) return []
-    const out: Array<{ x: number; y: number; r: number; poly: number[] }> = []
+    const out: LitArea[] = []
     for (const l of scene.lights) {
       const p = lightPosition(l, tokenMap)
       if (!p) continue
       const r = l.radius * cell
-      out.push({ x: p[0], y: p[1], r, poly: visibilityPolygon(p[0], p[1], r, scene.walls) })
+      out.push({ x: p[0], y: p[1], r, poly: visibilityPolygon(p[0], p[1], r, scene.walls), color: l.color, intensity: l.intensity ?? 0.5 })
     }
     return out
   }, [scene.lighting.enabled, scene.lights, tokenMap, scene.walls, cell])
@@ -302,6 +345,18 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
       }
       const ctx = grid.getContext('2d')
       if (ctx) drawGrid(ctx, scene, dcam, w, h)
+    }
+    const tint = tintRef.current
+    if (tint) {
+      if (tint.width !== w || tint.height !== h) {
+        tint.width = w
+        tint.height = h
+      }
+      const tctx = tint.getContext('2d')
+      if (tctx) {
+        if (scene.lighting.enabled) drawTint(tctx, lights, dcam, w, h)
+        else tctx.clearRect(0, 0, w, h)
+      }
     }
     const over = overlayRef.current
     if (!over) return
@@ -354,6 +409,7 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
           <TokenView key={t.id} worldId={worldId} t={t} cell={cell} role={role} selected={sel.has(t.id)} current={t.id === currentTokenId} onPointerDown={onTokenPointerDown} onDoubleClick={onTokenDoubleClick} />
         ))}
       </div>
+      <canvas ref={tintRef} data-light-tint className="pointer-events-none absolute inset-0 h-full w-full" style={{ mixBlendMode: 'overlay' }} />
       <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full" />
       <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
         {showEditing &&
@@ -397,6 +453,29 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
               </g>
             )
           })}
+        {showEditing &&
+          selectedFog &&
+          selectedFog.length > 0 &&
+          scene.fog.ops
+            .filter((o) => selectedFog.includes(o.id))
+            .map((o) => {
+              const color = o.op === 'reveal' ? '#06d6a0' : '#ef476f'
+              if (o.shape === 'rect') {
+                const [ax, ay] = toScreen(o.points[0], o.points[1])
+                const [bx, by] = toScreen(o.points[2], o.points[3])
+                return (
+                  <rect key={o.id} data-fog-selected={o.id} x={Math.min(ax, bx)} y={Math.min(ay, by)} width={Math.abs(bx - ax)} height={Math.abs(by - ay)} fill={color} fillOpacity={0.12} stroke={color} strokeWidth={2.5} strokeDasharray="8 5" />
+                )
+              }
+              const pts = o.points.length === 2 ? [...o.points, o.points[0] + 0.01, o.points[1]] : o.points
+              const line = pts.map((v, i) => (i % 2 === 0 ? v * cam.z + cam.x : v * cam.z + cam.y)).join(' ')
+              return (
+                <g key={o.id} data-fog-selected={o.id}>
+                  <polyline points={line} fill="none" stroke={color} strokeOpacity={0.22} strokeWidth={o.radius * 2 * cam.z} strokeLinecap="round" strokeLinejoin="round" />
+                  <polyline points={line} fill="none" stroke={color} strokeWidth={2} strokeDasharray="6 5" strokeLinecap="round" strokeLinejoin="round" />
+                </g>
+              )
+            })}
         {selectionBox && (() => {
           const [ax, ay] = toScreen(selectionBox[0], selectionBox[1])
           const [bx, by] = toScreen(selectionBox[2], selectionBox[3])
@@ -413,6 +492,17 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
         {ruler && ruler.points.length >= 4 && (
           <g>
             <polyline points={ruler.points.map((v, i) => (i % 2 === 0 ? v * cam.z + cam.x : v * cam.z + cam.y)).join(' ')} fill="none" stroke="#ffd166" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
+            {/* waypoints */}
+            {ruler.points.length > 4 &&
+              ruler.points.map((v, idx) => {
+                if (idx % 2 !== 0 || idx === 0 || idx >= ruler.points.length - 2) return null
+                const [cx, cy] = toScreen(v, ruler.points[idx + 1])
+                return <circle key={idx} cx={cx} cy={cy} r={5} fill="#ffd166" stroke="#000" strokeWidth={1.5} data-ruler-waypoint />
+              })}
+            {(() => {
+              const [cx, cy] = toScreen(ruler.points[0], ruler.points[1])
+              return <circle cx={cx} cy={cy} r={4} fill="#000" stroke="#ffd166" strokeWidth={2} />
+            })()}
             {(() => {
               const n = ruler.points.length
               const [x, y] = toScreen(ruler.points[n - 2], ruler.points[n - 1])

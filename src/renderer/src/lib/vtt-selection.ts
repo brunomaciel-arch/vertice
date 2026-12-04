@@ -9,9 +9,15 @@ export function deleteSelection(): void {
   const tokens = new Set(sel.tokens)
   const walls = new Set(sel.walls)
   const lights = new Set(sel.lights)
+  const fog = new Set(sel.fog)
   s.mutate((sc) => {
     const out = tokens.size ? removeTokens(sc, tokens) : sc
-    return { ...out, walls: out.walls.filter((w) => !walls.has(w.id)), lights: out.lights.filter((l) => !lights.has(l.id)) }
+    return {
+      ...out,
+      walls: out.walls.filter((w) => !walls.has(w.id)),
+      lights: out.lights.filter((l) => !lights.has(l.id)),
+      fog: fog.size ? { ...out.fog, ops: out.fog.ops.filter((o) => !fog.has(o.id)) } : out.fog
+    }
   })
   s.select(NO_SELECTION)
 }

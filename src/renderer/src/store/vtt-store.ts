@@ -11,11 +11,30 @@ export interface VttSelection {
   tokens: string[]
   walls: string[]
   lights: string[]
+  /** Fog areas (picked with the fog tool). */
+  fog: string[]
 }
 
-export const NO_SELECTION: VttSelection = { tokens: [], walls: [], lights: [] }
+/** UI preferences of this computer (never world data): may be unavailable, so always with a fallback. */
+function readPref(key: string, fallback: boolean): boolean {
+  try {
+    const v = localStorage.getItem(key)
+    return v === null ? fallback : v === '1'
+  } catch {
+    return fallback
+  }
+}
+function writePref(key: string, on: boolean): void {
+  try {
+    localStorage.setItem(key, on ? '1' : '0')
+  } catch {
+    // preference only
+  }
+}
 
-export const selectionSize = (s: VttSelection): number => s.tokens.length + s.walls.length + s.lights.length
+export const NO_SELECTION: VttSelection = { tokens: [], walls: [], lights: [], fog: [] }
+
+export const selectionSize = (s: VttSelection): number => s.tokens.length + s.walls.length + s.lights.length + s.fog.length
 
 interface VttState {
   worldId: string | null
@@ -33,6 +52,9 @@ interface VttState {
   playersOpen: boolean
   followCamera: boolean
   blackout: boolean
+  /** "Smart ruler": dragging a token shows the distance it travels (a per-computer preference). */
+  measureOnDrag: boolean
+  setMeasureOnDrag: (on: boolean) => void
   soundboard: Soundboard
   soundLoaded: boolean
 
@@ -99,6 +121,11 @@ export const useVtt = create<VttState>()((set, get) => {
     playersOpen: false,
     followCamera: true,
     blackout: false,
+    measureOnDrag: readPref('vertice.vtt.measureOnDrag', true),
+    setMeasureOnDrag: (on) => {
+      writePref('vertice.vtt.measureOnDrag', on)
+      set({ measureOnDrag: on })
+    },
     soundboard: { schemaVersion: 1, tracks: [] },
     soundLoaded: false,
 
@@ -209,7 +236,7 @@ export const useVtt = create<VttState>()((set, get) => {
       set({ scene: next, future: future.slice(0, -1), past: [...past, scene], selection: NO_SELECTION })
       save()
     },
-    select: (sel) => set({ selection: { tokens: sel.tokens ?? [], walls: sel.walls ?? [], lights: sel.lights ?? [] } }),
+    select: (sel) => set({ selection: { tokens: sel.tokens ?? [], walls: sel.walls ?? [], lights: sel.lights ?? [], fog: sel.fog ?? [] } }),
     setTool: (tool) => set({ tool }),
     setFogBrush: (p) => set((s) => ({ fogBrush: { ...s.fogBrush, ...p } })),
     setPlayers: (p) => set(p),

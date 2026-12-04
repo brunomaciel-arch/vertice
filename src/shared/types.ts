@@ -832,11 +832,15 @@ export interface VttLight {
   /** Radius in cells. */
   radius: number
   color: string
+  /** How strongly the light tints what it reaches, 0 (white light) to 1. Absent = 0.5. */
+  intensity?: number
   /** Attached to a token: the light follows it (x/y keep the last known position). */
   tokenId?: string
 }
 
 export interface FogOp {
+  /** Lets the GM pick an area later (show/hide it, delete it). */
+  id: string
   op: 'reveal' | 'hide'
   shape: 'brush' | 'rect'
   /** Brush: polyline points; rect: two corners. Map pixels. */

@@ -66,7 +66,7 @@ function fogOp(o: Record<string, unknown>): FogOp | null {
   const points = (Array.isArray(o.points) ? o.points.slice(0, 20000) : []).map((n) => Math.round(num(n, NaN) * 10) / 10).filter(Number.isFinite)
   const shape = o.shape === 'rect' ? 'rect' : 'brush'
   if (points.length < 2 || points.length % 2 !== 0 || (shape === 'rect' && points.length !== 4)) return null
-  return { op: o.op === 'hide' ? 'hide' : 'reveal', shape, points, radius: num(o.radius, 40, 1, 5000) }
+  return { id: id(o.id), op: o.op === 'hide' ? 'hide' : 'reveal', shape, points, radius: num(o.radius, 40, 1, 5000) }
 }
 
 function view(v: unknown): VttView | undefined {
@@ -103,7 +103,15 @@ export function normalizeScene(raw: unknown, sceneId: string): VttScene {
   })
   const lights: VttLight[] = arr(r.lights, 300).map((l) => {
     const tokenId = optId(l.tokenId)
-    return { id: id(l.id), x: num(l.x, 0), y: num(l.y, 0), radius: num(l.radius, 4, 0.5, 200), color: color(l.color, '#ffd166'), ...(tokenId ? { tokenId } : {}) }
+    return {
+      id: id(l.id),
+      x: num(l.x, 0),
+      y: num(l.y, 0),
+      radius: num(l.radius, 4, 0.5, 200),
+      color: color(l.color, '#ffd166'),
+      intensity: num(l.intensity, 0.5, 0, 1),
+      ...(tokenId ? { tokenId } : {})
+    }
   })
   // v0.6.0 token light radius → attached light (deterministic id, so normalizing twice is harmless)
   for (const t of tokens) {

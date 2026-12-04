@@ -23,13 +23,30 @@ function isTypingTarget(el: HTMLElement | null): boolean {
   return !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color', 'file'].includes((el as HTMLInputElement).type)
 }
 
+/** Topmost fog area under a map point (the last painted wins, as on screen). */
+function fogAt(ops: FogOp[], x: number, y: number): FogOp | null {
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const o = ops[i]
+    if (o.shape === 'rect') {
+      const [x0, y0, x1, y1] = o.points
+      if (x >= Math.min(x0, x1) && x <= Math.max(x0, x1) && y >= Math.min(y0, y1) && y <= Math.max(y0, y1)) return o
+    } else if (o.points.length === 2) {
+      if (Math.hypot(x - o.points[0], y - o.points[1]) <= o.radius) return o
+    } else {
+      for (let k = 2; k < o.points.length; k += 2)
+        if (distToSegment(x, y, [o.points[k - 2], o.points[k - 1], o.points[k], o.points[k + 1]]) <= o.radius) return o
+    }
+  }
+  return null
+}
+
 type Moving = { tokens: Array<{ id: string; x: number; y: number }>; lights: Array<{ id: string; x: number; y: number }>; walls: Array<{ id: string; c: VttWall['c'] }> }
 type Gesture =
   | { kind: 'pan'; sx: number; sy: number; cx: number; cy: number }
-  | ({ kind: 'move'; sx: number; sy: number; moved: boolean; key: string; collapse: Hit | null } & Moving)
+  | ({ kind: 'move'; sx: number; sy: number; moved: boolean; key: string; collapse: Hit | null; lead: VttToken | null } & Moving)
   | { kind: 'box'; sx: number; sy: number; x0: number; y0: number; x1: number; y1: number; base: VttSelection; moved: boolean }
-  | { kind: 'fog'; op: FogOp }
-  | { kind: 'ruler'; points: number[] }
+  | { kind: 'fog'; op: FogOp; sx: number; sy: number; moved: boolean; wx: number; wy: number; add: boolean }
+  | { kind: 'ruler'; sx: number; sy: number; moved: boolean; started: boolean }
   | { kind: 'calibrate'; x0: number; y0: number; x1: number; y1: number }
 
 /** Something under the cursor that the select tool can pick. */
@@ -139,8 +156,69 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
   }
 
   const rulerLabel = (pts: number[]): string => {
-    const m = measure(scene.grid, pts)
-    return scene.grid.type === 'none' ? formatUnits(m.units, scene.grid.unit) : `${formatUnits(m.units, scene.grid.unit)} · ${m.cells} casa${m.cells === 1 ? '' : 's'}`
+    const fmt = (m: { cells: number; units: number }): string =>
+      scene.grid.type === 'none' ? formatUnits(m.units, scene.grid.unit) : `${formatUnits(m.units, scene.grid.unit)} · ${m.cells} casa${m.cells === 1 ? '' : 's'}`
+    const total = fmt(measure(scene.grid, pts))
+    // with waypoints: the total plus the segment being drawn
+    if (pts.length <= 4) return total
+    return `${total} (trecho: ${formatUnits(measure(scene.grid, pts.slice(-4)).units, scene.grid.unit)})`
+  }
+
+  /*
+   * Ruler with waypoints. Drag = one measurement (A→B) that fades out. Click = start; every further click adds a
+   * waypoint and the total keeps adding up; double click, right click or Enter ends; Backspace removes the last
+   * point; Esc clears.
+   */
+  const rulerPath = useRef<number[] | null>(null)
+  const rulerCursor = useRef<[number, number] | null>(null)
+  const rulerPoint = (wx: number, wy: number): [number, number] => (scene.grid.type === 'none' ? [wx, wy] : snap(scene.grid, wx, wy, 1))
+  const showRuler = (pts: number[]): void => {
+    const label = rulerLabel(pts)
+    setRuler({ points: pts, label })
+    sendRuler(pts, label)
+  }
+  const rulerWithCursor = (): number[] => {
+    const path = rulerPath.current ?? []
+    const c = rulerCursor.current
+    return c ? [...path, c[0], c[1]] : path.length === 2 ? [...path, ...path] : path
+  }
+  const clearRuler = (): void => {
+    rulerPath.current = null
+    rulerCursor.current = null
+    setRuler(null)
+    sendRuler(null, '')
+  }
+  const fadeTimer = useRef<number | undefined>(undefined)
+  const finishRuler = (): void => {
+    if (!rulerPath.current) return
+    // the point under the mouse closes the path (already there after a double click)
+    const path = rulerWithCursor()
+    const n = path.length
+    if (n >= 4 && path[n - 1] === path[n - 3] && path[n - 2] === path[n - 4]) path.splice(n - 2, 2)
+    rulerPath.current = null
+    rulerCursor.current = null
+    if (path.length >= 4) showRuler(path)
+    window.clearTimeout(fadeTimer.current)
+    fadeTimer.current = window.setTimeout(() => {
+      if (!rulerPath.current) {
+        setRuler(null)
+        sendRuler(null, '')
+      }
+    }, 2500)
+  }
+  // leaving the ruler tool ends any measurement in progress
+  useEffect(() => {
+    if (tool !== 'ruler' && rulerPath.current) clearRuler()
+  }, [tool]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Distance a dragged token has travelled (start → where it would land). Shown to the players unless hidden. */
+  const showDragDistance = (t: VttToken, x: number, y: number, final: boolean): void => {
+    const [ax, ay] = snap(scene.grid, t.x, t.y, t.size)
+    const [bx, by] = final ? [x, y] : snap(scene.grid, x, y, t.size)
+    const pts = [ax, ay, bx, by]
+    const label = rulerLabel(pts)
+    setRuler({ points: pts, label })
+    if (!t.hidden) sendRuler(pts, label)
   }
 
   const finishWall = (): void => {
@@ -226,7 +304,8 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
     const moving = movingOf(next)
     const key = `move:${[...moving.tokens, ...moving.lights, ...moving.walls].map((x) => x.id).join(',')}`
     // pressing an already-selected item without dragging narrows the selection to it (on release)
-    gesture.current = { kind: 'move', sx: e.clientX, sy: e.clientY, moved: false, key, collapse: has && !e.shiftKey && selectionSize(cur) > 1 ? hit : null, ...moving }
+    const lead = hit.kind === 'tokens' ? (scene.tokens.find((t) => t.id === hit.id) ?? null) : null
+    gesture.current = { kind: 'move', sx: e.clientX, sy: e.clientY, moved: false, key, collapse: has && !e.shiftKey && selectionSize(cur) > 1 ? hit : null, lead, ...moving }
   }
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
@@ -253,16 +332,27 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
         selectDown(e, wx, wy, token)
         return
       case 'fog': {
-        const op: FogOp = { op: fogBrush.mode, shape: fogBrush.shape, points: fogBrush.shape === 'rect' ? [wx, wy, wx, wy] : [wx, wy], radius: fogBrush.radius }
-        gesture.current = { kind: 'fog', op }
+        const op: FogOp = { id: uid(), op: fogBrush.mode, shape: fogBrush.shape, points: fogBrush.shape === 'rect' ? [wx, wy, wx, wy] : [wx, wy], radius: fogBrush.radius }
+        gesture.current = { kind: 'fog', op, sx: e.clientX, sy: e.clientY, moved: false, wx, wy, add: e.shiftKey }
         setDraftFog(op)
         return
       }
       case 'ruler': {
-        const [sx, sy] = snap(scene.grid, wx, wy, 1)
-        const pts = scene.grid.type === 'none' ? [wx, wy, wx, wy] : [sx, sy, sx, sy]
-        gesture.current = { kind: 'ruler', points: pts }
-        setRuler({ points: pts, label: rulerLabel(pts) })
+        window.clearTimeout(fadeTimer.current)
+        const [px, py] = rulerPoint(wx, wy)
+        const path = rulerPath.current
+        if (!path) {
+          rulerPath.current = [px, py]
+          rulerCursor.current = [px, py]
+          gesture.current = { kind: 'ruler', sx: e.clientX, sy: e.clientY, moved: false, started: true }
+        } else {
+          // a new waypoint (a double click lands twice on the same point: kept once)
+          const n = path.length
+          if (path[n - 2] !== px || path[n - 1] !== py) rulerPath.current = [...path, px, py]
+          rulerCursor.current = [px, py]
+          gesture.current = { kind: 'ruler', sx: e.clientX, sy: e.clientY, moved: false, started: false }
+        }
+        showRuler(rulerWithCursor())
         return
       }
       case 'wall':
@@ -313,6 +403,17 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
     const g = gesture.current
     const [wx, wy] = toWorld(e.clientX, e.clientY)
+    // waypoint ruler: the last segment follows the mouse between clicks
+    if (tool === 'ruler' && rulerPath.current && (!g || g.kind === 'ruler')) {
+      if (g && !g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) >= 6) g.moved = true
+      const [px, py] = rulerPoint(wx, wy)
+      const c = rulerCursor.current
+      if (!c || c[0] !== px || c[1] !== py) {
+        rulerCursor.current = [px, py]
+        showRuler(rulerWithCursor())
+      }
+      return
+    }
     if (!g) {
       if (draftWall && (tool === 'wall' || tool === 'door')) {
         const [px, py] = snapPoint(wx, wy, e.altKey)
@@ -334,6 +435,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
         const t = new Map(g.tokens.map((x) => [x.id, x]))
         const l = new Map(g.lights.map((x) => [x.id, x]))
         const w = new Map(g.walls.map((x) => [x.id, x]))
+        if (g.lead && v().measureOnDrag) showDragDistance(g.lead, g.lead.x + dx, g.lead.y + dy, false)
         v().mutate(
           (s) => ({
             ...s,
@@ -353,6 +455,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
         setBox([g.x0, g.y0, wx, wy])
         return
       case 'fog': {
+        if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) >= DRAG_THRESHOLD) g.moved = true
         const op = g.op
         if (op.shape === 'rect') op.points = [op.points[0], op.points[1], wx, wy]
         else {
@@ -363,14 +466,8 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
         setDraftFog({ ...op })
         return
       }
-      case 'ruler': {
-        const [sx, sy] = scene.grid.type === 'none' ? [wx, wy] : snap(scene.grid, wx, wy, 1)
-        g.points = [g.points[0], g.points[1], sx, sy]
-        const label = rulerLabel(g.points)
-        setRuler({ points: g.points, label })
-        sendRuler(g.points, label)
+      case 'ruler':
         return
-      }
       case 'calibrate':
         g.x1 = wx
         g.y1 = wy
@@ -413,21 +510,40 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
         const ids = new Set(g.tokens.map((t) => t.id))
         v().mutate((s) => ({ ...s, tokens: s.tokens.map((t) => (ids.has(t.id) ? (([x, y]) => ({ ...t, x, y }))(snap(s.grid, t.x, t.y, t.size)) : t)) }), g.key)
       }
+      // smart ruler: the final distance stays a moment on screen
+      if (g.lead && v().measureOnDrag) {
+        const now = v().scene?.tokens.find((t) => t.id === g.lead!.id)
+        if (now) showDragDistance(g.lead, now.x, now.y, true)
+        window.clearTimeout(fadeTimer.current)
+        fadeTimer.current = window.setTimeout(() => {
+          if (!rulerPath.current && !gesture.current) {
+            setRuler(null)
+            sendRuler(null, '')
+          }
+        }, 1500)
+      }
     }
     if (g.kind === 'fog') {
       setDraftFog(null)
+      // a click (no drag) on an area already painted selects it instead of painting
+      if (!g.moved) {
+        const hit = fogAt(scene.fog.ops, g.wx, g.wy)
+        if (hit) {
+          const cur = v().selection.fog
+          v().select({ fog: g.add ? (cur.includes(hit.id) ? cur.filter((x) => x !== hit.id) : [...cur, hit.id]) : [hit.id] })
+          return
+        }
+        if (g.op.shape === 'rect') {
+          v().select(NO_SELECTION)
+          return
+        }
+      }
       const op = g.op
       const valid = op.shape === 'rect' ? Math.abs(op.points[2] - op.points[0]) > 2 && Math.abs(op.points[3] - op.points[1]) > 2 : true
       if (valid) v().mutate((s) => ({ ...s, fog: { ...s.fog, enabled: true, ops: [...s.fog.ops, op] } }))
     }
-    if (g.kind === 'ruler') {
-      setTimeout(() => {
-        if (!gesture.current) {
-          setRuler(null)
-          sendRuler(null, '')
-        }
-      }, 2500)
-    }
+    // a drag from the first point is a quick A→B measurement; a click keeps adding waypoints
+    if (g.kind === 'ruler' && g.started && g.moved) finishRuler()
     if (g.kind === 'calibrate') {
       setCalib(null)
       const w = Math.abs(g.x1 - g.x0)
@@ -453,6 +569,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
   /** Double click: a door opens/closes; a token opens its Wiki page (TokenView); the wall tool finishes the chain. */
   const onDoubleClick = (e: React.MouseEvent): void => {
     if (tool === 'wall') return finishWall()
+    if (tool === 'ruler') return finishRuler()
     if (tool !== 'select') return
     const [wx, wy] = toWorld(e.clientX, e.clientY)
     const hit = pick(wx, wy, null)
@@ -501,10 +618,26 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
         return
       }
       if (mod) return
+      if (rulerPath.current) {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          finishRuler()
+          return
+        }
+        if (e.key === 'Backspace') {
+          e.preventDefault()
+          const path = rulerPath.current
+          if (path.length <= 2) clearRuler()
+          else {
+            rulerPath.current = path.slice(0, -2)
+            showRuler(rulerWithCursor())
+          }
+          return
+        }
+      }
       if (e.key === 'Escape') {
         setDraftWall(null)
-        setRuler(null)
-        sendRuler(null, '')
+        clearRuler()
         s.select(NO_SELECTION)
         if (s.tool !== 'select') s.setTool('select')
         return
@@ -615,6 +748,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
       selectedTokens={selection.tokens}
       selectedWalls={selection.walls}
       selectedLights={selection.lights}
+      selectedFog={selection.fog}
       selectionBox={box}
       currentTokenId={currentTokenId}
       draftFog={draftFog}
@@ -641,6 +775,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
       onContextMenu={(e) => {
         e.preventDefault()
         if (draftWall) finishWall()
+        if (rulerPath.current) finishRuler()
       }}
       onDragOver={(e) => e.dataTransfer.types.includes(ENTITY_DRAG_TYPE) && e.preventDefault()}
       onDrop={onDrop}

@@ -35,6 +35,7 @@ export function Sidebar(): JSX.Element {
         <button
           onClick={toggleSidebar}
           aria-label={collapsed ? 'Expandir barra lateral' : 'Recolher barra lateral'}
+          title={collapsed ? 'Expandir menu (Ctrl+\\)' : 'Recolher menu (Ctrl+\\)'}
           className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           {collapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
