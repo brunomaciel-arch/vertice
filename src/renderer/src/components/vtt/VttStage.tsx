@@ -1,8 +1,10 @@
 import { forwardRef, memo, useEffect, useMemo, useRef } from 'react'
-import type { FogOp, VttScene, VttToken } from '@shared/types'
+import type { FogOp, TrailStroke, VttDrawing, VttScene, VttTemplate, VttToken } from '@shared/types'
 import { framedImgStyle } from '@renderer/lib/framing'
 import { hexAt, hexCenter, hexHeight, lightPosition, visibilityPolygon } from '@renderer/lib/vtt-geometry'
 import { assetUrl, cn } from '@renderer/lib/utils'
+import { MarksLayer, TemplateLabels, TrailLayer } from './MarksLayer'
+import { ObjectGlyph } from './object-icons'
 
 /*
  * Tactical stage shared by the GM window and the players window. Layers, bottom to top:
@@ -40,6 +42,13 @@ interface Props {
   selectedLights?: string[]
   /** Fog areas to outline (GM). */
   selectedFog?: string[]
+  selectedTemplates?: string[]
+  selectedDrawings?: string[]
+  /** Area of effect / stroke being drawn right now (GM). */
+  draftTemplate?: VttTemplate | null
+  draftDrawing?: VttDrawing | null
+  /** Laser-pointer strokes. */
+  trails?: TrailStroke[]
   /** Box selection in map pixels: x0, y0, x1, y1. */
   selectionBox?: number[] | null
   draftWall?: number[] | null
@@ -236,6 +245,22 @@ const TokenView = memo(function TokenView({
       className={cn('absolute', role === 'gm' && 'cursor-grab active:cursor-grabbing', t.hidden && 'opacity-50')}
       style={{ left: t.x - d / 2, top: t.y - d / 2, width: d, height: d }}
     >
+      {t.object ? (
+        // object marker (dropped weapon, chest, key…): rounded square, icon in the token colour or a picture
+        <div
+          data-object={t.object}
+          className={cn('relative h-full w-full overflow-hidden rounded-[24%] shadow-[0_2px_8px_rgba(0,0,0,0.6)]', t.hidden && 'outline-dashed')}
+          style={{ border: `${Math.max(1.5, d * 0.07)}px solid ${t.color}`, background: 'rgba(14,16,24,0.88)', outlineColor: t.hidden ? '#fff' : undefined }}
+        >
+          {t.imagePath ? (
+            <img src={assetUrl(worldId, t.imagePath)} alt="" draggable={false} className="pointer-events-none block" style={framedImgStyle(t.framing)} />
+          ) : (
+            <span className="flex h-full w-full items-center justify-center" style={{ color: t.color }}>
+              <ObjectGlyph icon={t.object} size={d * 0.62} strokeWidth={2.2} />
+            </span>
+          )}
+        </div>
+      ) : (
       <div
         className={cn('relative h-full w-full overflow-hidden rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.6)]', t.hidden && 'outline-dashed')}
         style={{ border: `${Math.max(2, d * 0.06)}px solid ${t.color}`, background: t.color, outlineColor: t.hidden ? '#fff' : undefined }}
@@ -248,10 +273,11 @@ const TokenView = memo(function TokenView({
           </span>
         )}
       </div>
-      {(selected || current) && (
-        <div className={cn('pointer-events-none absolute rounded-full', current ? 'animate-pulse' : '')} style={{ inset: -d * 0.08, border: `${Math.max(2, d * 0.05)}px solid ${current ? '#ffd166' : 'hsl(var(--primary))'}` }} />
       )}
-      {t.showBars && t.bars.length > 0 && (
+      {(selected || current) && (
+        <div className={cn('pointer-events-none absolute', t.object ? 'rounded-[24%]' : 'rounded-full', current ? 'animate-pulse' : '')} style={{ inset: -d * 0.08, border: `${Math.max(2, d * 0.05)}px solid ${current ? '#ffd166' : 'hsl(var(--primary))'}` }} />
+      )}
+      {!t.object && t.showBars && t.bars.length > 0 && (
         <div className="pointer-events-none absolute left-[5%] right-[5%] grid" style={{ top: -d * 0.16 * t.bars.length - 2, gap: d * 0.02 }}>
           {t.bars.map((b, i) => {
             const pct = b.max > 0 ? Math.min(100, Math.max(0, (b.current / b.max) * 100)) : 0
@@ -298,6 +324,11 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
     selectedWalls,
     selectedLights,
     selectedFog,
+    selectedTemplates,
+    selectedDrawings,
+    draftTemplate,
+    draftDrawing,
+    trails,
     selectionBox,
     draftWall,
     onTokenPointerDown,
@@ -404,6 +435,9 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
         {scene.mapPath && scene.mapWidth > 0 && <img src={assetUrl(worldId, scene.mapPath)} alt="" draggable={false} className="block max-w-none" style={{ width: scene.mapWidth, height: scene.mapHeight }} />}
       </div>
       <canvas ref={gridRef} className="pointer-events-none absolute inset-0 h-full w-full" />
+      <div className="pointer-events-none absolute left-0 top-0" style={world}>
+        <MarksLayer scene={scene} tokens={tokenMap} cell={cell} gm={role === 'gm'} selectedTemplates={selectedTemplates} selectedDrawings={selectedDrawings} draftTemplate={draftTemplate} draftDrawing={draftDrawing} />
+      </div>
       <div className="absolute left-0 top-0" style={world}>
         {scene.tokens.map((t) => (
           <TokenView key={t.id} worldId={worldId} t={t} cell={cell} role={role} selected={sel.has(t.id)} current={t.id === currentTokenId} onPointerDown={onTokenPointerDown} onDoubleClick={onTokenDoubleClick} />
@@ -517,15 +551,20 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
             })()}
           </g>
         )}
+        <TemplateLabels scene={scene} tokens={tokenMap} cell={cell} toScreen={toScreen} selectedTemplates={selectedTemplates} draftTemplate={draftTemplate} />
+        {trails && trails.length > 0 && <TrailLayer trails={trails} toScreen={toScreen} />}
         {pings?.map((p) => {
           const [x, y] = toScreen(p.x, p.y)
+          // CSS animations start when the element appears (SVG <animate> would start at page load and look frozen)
           return (
-            <g key={p.id} data-ping>
-              <circle cx={x} cy={y} r={10} fill="none" stroke={p.color} strokeWidth={4}>
-                <animate attributeName="r" from="8" to="70" dur="1.2s" repeatCount="2" />
-                <animate attributeName="opacity" from="1" to="0" dur="1.2s" repeatCount="2" />
-              </circle>
-              <circle cx={x} cy={y} r={6} fill={p.color} />
+            <g key={p.id} data-ping transform={`translate(${x} ${y})`} style={{ color: p.color }}>
+              <circle className="vtt-ping-ring" r={36} fill="none" stroke="currentColor" strokeWidth={4} />
+              <circle className="vtt-ping-ring vtt-ping-ring-2" r={36} fill="none" stroke="currentColor" strokeWidth={3} />
+              <circle className="vtt-ping-ring vtt-ping-ring-3" r={36} fill="none" stroke="currentColor" strokeWidth={2} />
+              <g className="vtt-ping-pin">
+                <circle r={9} fill="currentColor" stroke="#000" strokeWidth={2} />
+                <circle r={3} fill="#fff" />
+              </g>
             </g>
           )
         })}

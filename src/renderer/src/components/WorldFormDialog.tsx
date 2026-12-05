@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { pickImageSource } from '@renderer/components/ImagePicker'
 import { Crop, ImagePlus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { ImageFraming, WorldMeta } from '@shared/types'
@@ -26,6 +27,8 @@ export function WorldFormDialog(): JSX.Element {
   const [name, setName] = useState('')
   const [summary, setSummary] = useState('')
   const [coverToken, setCoverToken] = useState<string | null>(null)
+  /** A picture already in this world's Files, copied into the covers folder on save. */
+  const [coverFromAsset, setCoverFromAsset] = useState<string | null>(null)
   const [coverName, setCoverName] = useState<string | null>(null)
   const [removeCover, setRemoveCover] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -37,6 +40,7 @@ export function WorldFormDialog(): JSX.Element {
     setName(state.mode === 'edit' ? state.world.name : '')
     setSummary(state.mode === 'edit' ? state.world.summary : '')
     setCoverToken(null)
+    setCoverFromAsset(null)
     setCoverName(null)
     setRemoveCover(false)
     setSaving(false)
@@ -45,10 +49,28 @@ export function WorldFormDialog(): JSX.Element {
 
   async function chooseCover(): Promise<void> {
     try {
-      const picked = await window.api.worlds.pickCover()
-      if (!picked) return
-      setCoverToken(picked.token)
-      setCoverName(picked.fileName)
+      // a new world has no Files yet: straight to the computer
+      if (!editing) {
+        const picked = await window.api.worlds.pickCover()
+        if (!picked) return
+        setCoverToken(picked.token)
+        setCoverFromAsset(null)
+        setCoverName(picked.fileName)
+        setRemoveCover(false)
+        setCoverFraming(null)
+        return
+      }
+      const r = await pickImageSource(editing.id, 'Escolher capa do mundo', () => window.api.worlds.pickCover())
+      if (!r) return
+      if ('asset' in r) {
+        setCoverFromAsset(r.asset)
+        setCoverToken(null)
+        setCoverName(r.asset.split('/').pop() ?? r.asset)
+      } else {
+        setCoverToken(r.uploaded.token)
+        setCoverFromAsset(null)
+        setCoverName(r.uploaded.fileName)
+      }
       setRemoveCover(false)
       setCoverFraming(null)
     } catch (e) {
@@ -60,14 +82,14 @@ export function WorldFormDialog(): JSX.Element {
     event.preventDefault()
     if (!name.trim()) return
     setSaving(true)
-    const ok = await saveWorld(editing?.id ?? null, { name, summary, coverToken, removeCover, coverFraming })
+    const ok = await saveWorld(editing?.id ?? null, { name, summary, coverToken, coverFromAsset, removeCover, coverFraming })
     setSaving(false)
     if (ok) openWorldDialog(null)
   }
 
   const hasExistingCover = Boolean(editing?.coverAssetPath) && !removeCover
-  const showsPreview = coverToken !== null || hasExistingCover
-  const coverSrc = coverToken ? pickedImageUrl(coverToken) : hasExistingCover && editing?.coverAssetPath ? assetUrl(editing.id, editing.coverAssetPath, editing.updatedAt) : null
+  const showsPreview = coverToken !== null || coverFromAsset !== null || hasExistingCover
+  const coverSrc = coverToken ? pickedImageUrl(coverToken) : coverFromAsset && editing ? assetUrl(editing.id, coverFromAsset) : hasExistingCover && editing?.coverAssetPath ? assetUrl(editing.id, editing.coverAssetPath, editing.updatedAt) : null
 
   return (
     <Dialog open={state !== null} onOpenChange={(open) => !open && !saving && openWorldDialog(null)}>

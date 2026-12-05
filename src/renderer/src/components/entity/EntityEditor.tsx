@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { pickImage } from '@renderer/components/ImagePicker'
 import { Crop, Download, ImagePlus, Loader2, ScrollText, Trash2 } from 'lucide-react'
 import { ImageFramingDialog, type FramingRequest } from '@renderer/components/ImageFramingDialog'
 import { toast } from 'sonner'
@@ -87,7 +88,7 @@ export function EntityEditor({ entity }: { entity: Entity }): JSX.Element {
 
   async function chooseAvatar(): Promise<void> {
     try {
-      const rel = await window.api.images.pickAndImport(worldId, 'avatars')
+      const rel = await pickImage(worldId, 'avatars', 'Escolher imagem da entidade')
       if (rel) patchEntity(id, { avatarAssetPath: rel })
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Não foi possível usar a imagem.')

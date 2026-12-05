@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { pickImage } from '@renderer/components/ImagePicker'
 import { Hand, ImagePlus, Loader2, Map as MapIcon, MapPin, Maximize2, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Pentagon, Plus, Redo2, Ruler, Scaling, Spline, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@renderer/components/ui/button'
@@ -49,7 +50,7 @@ function NewMapDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o:
   async function pick(): Promise<void> {
     if (!worldId) return
     try {
-      const path = await window.api.images.pickAndImport(worldId, 'maps')
+      const path = await pickImage(worldId, 'maps', 'Escolher mapa')
       if (path) {
         setImage(path)
         if (!name.trim()) setName(path.split('/').pop()!.replace(/-[a-f0-9]{6}\.[a-z]+$/i, '').replace(/[-_]+/g, ' '))

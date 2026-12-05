@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type { WorldInput, WorldMeta } from '@shared/types'
-import { IMAGE_FILTER_EXTENSIONS, importAssetFile, registerPick, resolvePick } from './assets'
+import { IMAGE_FILTER_EXTENSIONS, importAssetFile, registerPick, resolveAssetRequest, resolvePick } from './assets'
 import { UserError, pathExists, readJson, withRetry, writeJsonAtomic } from './fs-utils'
 import { worldsRoot } from './vault'
 
@@ -134,6 +134,16 @@ export async function updateWorld(id: string, input: WorldInput): Promise<WorldM
   else if (input.coverToken) {
     const src = resolvePick(input.coverToken)
     if (!src) throw new UserError('A imagem escolhida expirou. Selecione-a novamente.')
+    newCover = await importAssetFile(id, src, 'covers')
+  }
+  else if (typeof input.coverFromAsset === 'string' && input.coverFromAsset) {
+    let src: string
+    try {
+      // keeps the path inside this world's assets/ (no traversal)
+      src = resolveAssetRequest(id, input.coverFromAsset)
+    } catch {
+      throw new UserError('Essa imagem não está nos Arquivos deste mundo.')
+    }
     newCover = await importAssetFile(id, src, 'covers')
   }
   const previous: { cover: string | null } = { cover: null }

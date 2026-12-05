@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { pickImage } from '@renderer/components/ImagePicker'
 import { AlertTriangle, Check, Dices, ImagePlus, Minus, Plus, RotateCcw, Shield, Sparkles, Swords, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { ActionItem, CardItem, ConditionItem, CounterItem, InventoryListItem, ResourceItem, SheetBlock, SkillItem, TagItem, ValueItem } from '@shared/types'
@@ -740,7 +741,7 @@ function PortraitView({ block }: { block: BlockOf<'portrait'> }): JSX.Element {
   const src = block.imagePath ? assetUrl(worldId, block.imagePath) : entityAvatar ? assetUrl(entityAvatar.worldId, entityAvatar.path) : null
   const pick = async (): Promise<void> => {
     try {
-      const p = await window.api.images.pickAndImport(worldId, 'images')
+      const p = await pickImage(worldId, 'images')
       if (p) patch<BlockOf<'portrait'>>(block.id, (b) => ({ ...b, imagePath: p }))
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Não foi possível usar a imagem.')

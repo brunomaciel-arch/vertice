@@ -1,5 +1,5 @@
 import { normalizeFraming } from './image-framing'
-import type { FogOp, InitiativeEntry, Soundboard, SoundTrack, TokenBar, VttLight, VttPortrait, VttScene, VttToken, VttView, VttWall } from './types'
+import type { FogOp, InitiativeEntry, Soundboard, SoundTrack, TokenBar, VttDrawing, VttLight, VttObjectIcon, VttPortrait, VttScene, VttTemplate, VttTemplateKind, VttToken, VttView, VttWall } from './types'
 
 /* Shape of VTT files on disk. Shared by main (validation before writing) and renderer. */
 
@@ -51,8 +51,37 @@ function token(t: Record<string, unknown>, i: number): VttToken {
     light: num(t.light, 0, 0, 100),
     bars: bars(t.bars),
     conditions: (Array.isArray(t.conditions) ? t.conditions : []).filter((c): c is string => typeof c === 'string').map((c) => c.trim().slice(0, 40)).filter(Boolean).slice(0, 20),
-    showBars: t.showBars !== false
+    showBars: t.showBars !== false,
+    ...(typeof t.object === 'string' && (OBJECT_ICONS as readonly string[]).includes(t.object) ? { object: t.object as VttObjectIcon } : {})
   }
+}
+
+export const OBJECT_ICONS = ['sword', 'axe', 'bow', 'gun', 'shield', 'potion', 'key', 'chest', 'coins', 'scroll', 'gem', 'skull', 'box'] as const
+
+const TEMPLATE_KINDS: VttTemplateKind[] = ['cone', 'burst', 'emanation', 'line']
+
+function template(t: Record<string, unknown>, tokenIds: Set<string>): VttTemplate {
+  const kind = TEMPLATE_KINDS.find((k) => k === t.kind) ?? 'burst'
+  const tokenId = optId(t.tokenId)
+  return {
+    id: id(t.id),
+    kind,
+    x: num(t.x, 0),
+    y: num(t.y, 0),
+    size: num(t.size, 1, 0.25, 500),
+    angle: num(t.angle, 0, -3600, 3600),
+    spread: num(t.spread, 53, 5, 360),
+    width: num(t.width, 1, 0.25, 50),
+    color: color(t.color, '#ef476f'),
+    hidden: t.hidden === true,
+    ...(kind === 'emanation' && tokenId && tokenIds.has(tokenId) ? { tokenId } : {})
+  }
+}
+
+function drawing(d: Record<string, unknown>): VttDrawing | null {
+  const points = (Array.isArray(d.points) ? d.points.slice(0, 20000) : []).map((n) => Math.round(num(n, NaN) * 10) / 10).filter(Number.isFinite)
+  if (points.length < 4 || points.length % 2 !== 0) return null
+  return { id: id(d.id), points, color: color(d.color, '#ffd166'), width: num(d.width, 6, 1, 200), hidden: d.hidden === true }
 }
 
 function wall(w: Record<string, unknown>): VttWall | null {
@@ -149,6 +178,10 @@ export function normalizeScene(raw: unknown, sceneId: string): VttScene {
       .map(wall)
       .filter((w): w is VttWall => w !== null),
     lights,
+    templates: arr(r.templates, 300).map((t) => template(t, new Set(tokens.map((x) => x.id)))),
+    drawings: arr(r.drawings, 1000)
+      .map(drawing)
+      .filter((d): d is VttDrawing => d !== null),
     fog: {
       enabled: fog.enabled === true,
       ops: arr(fog.ops, MAX_FOG_OPS)

@@ -3,6 +3,33 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões seguem
 [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.2.1] — 2026-12-05
+
+### Mesa virtual
+- Áreas de efeito começam no **centro da célula** também na grade quadrada (antes caíam nos cantos); ao mover uma
+  área ela volta ao centro da célula (`Alt` deixa livre).
+- Áreas de efeito começam com **1 célula** (ex.: 1,5 m) ao clicar ou arrastar, em vez de 3 ou 6 m.
+
+## [1.2.0] — 2026-12-05
+
+### Mesa virtual
+- **Áreas de efeito** (`A`): Cone, Círculo de estouro, Emanação e Linha. Criadas com um clique (tamanho padrão) ou
+  arrastando para mirar e dimensionar; selecionáveis, móveis, com ponto de mira, ocultáveis (`H`) e excluíveis.
+  A Emanação pode acompanhar um token (contada a partir da borda dele). O painel mostra o tamanho em células e na
+  unidade da grade.
+- **Ping animado**: o marcador cai, quica e solta ondas que se expandem (também com os efeitos de animação do
+  Windows desligados).
+- **Traçado** (`T`): rastro de luz que segue o mouse enquanto o botão está pressionado e some sozinho; cor e
+  espessura ajustáveis; aparece ao vivo na janela dos jogadores e não é salvo.
+- **Risco** (`R`): desenho à mão livre que fica no mapa, com cor e espessura ajustáveis; selecione com `V` para
+  excluir, ocultar ou mudar a cor.
+- **Objetos no chão**: botão "Objeto" cria um token simples (arma caída, baú, chave…) com 13 ícones ou uma imagem;
+  sem barras nem ficha.
+
+### Geral
+- **Escolher imagem** em todo o app: além de enviar do computador, dá para reaproveitar qualquer imagem que já está
+  nos Arquivos do mundo (avatar, capa do mundo, mapas, retrato da ficha, Fluxo, editor de texto, Teatro e objetos).
+
 ## [1.1.0] — 2026-12-04
 
 ### Geral

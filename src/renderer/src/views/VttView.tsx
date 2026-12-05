@@ -3,6 +3,7 @@ import {
   Crosshair,
   DoorClosed,
   Eye,
+  Flame,
   Grid3x3,
   Lightbulb,
   Loader2,
@@ -11,6 +12,7 @@ import {
   MonitorX,
   MousePointer2,
   Music,
+  Pencil,
   PaintBucket,
   PanelLeftClose,
   PanelLeftOpen,
@@ -19,7 +21,9 @@ import {
   Ruler,
   Search,
   Settings2,
+  Sparkles,
   Square,
+  Sword,
   Swords,
   Theater,
   Undo2,
@@ -35,7 +39,7 @@ import { ActionsContextMenu } from '@renderer/components/ItemMenu'
 import { ReferenceDrawer } from '@renderer/components/ReferenceDrawer'
 import { VirtualList } from '@renderer/components/VirtualList'
 import { ENTITY_DRAG_TYPE, requestFit, VttCanvas } from '@renderer/components/vtt/VttCanvas'
-import { InitiativePanel, FogPanel, LightPanel, pickMap, ScenePanel, SelectionPanel, SoundPanel, TokenPanel, WallPanel } from '@renderer/components/vtt/panels'
+import { addObjectToken, DrawingPanel, InitiativePanel, FogPanel, LightPanel, pickMap, ScenePanel, SelectionPanel, SoundPanel, TemplatePanel, TokenPanel, ToolOptions, WallPanel } from '@renderer/components/vtt/panels'
 import { entitySearchText, matchesQuery } from '@renderer/lib/entity-meta'
 import { vttSceneActions } from '@renderer/lib/item-actions'
 import { cn } from '@renderer/lib/utils'
@@ -50,6 +54,9 @@ const TOOLS: Array<{ id: VttTool; label: string; key: string; icon: LucideIcon }
   { id: 'wall', label: 'Paredes', key: 'W', icon: Square },
   { id: 'door', label: 'Portas', key: 'D', icon: DoorClosed },
   { id: 'light', label: 'Luz', key: 'L', icon: Lightbulb },
+  { id: 'aoe', label: 'Áreas de efeito', key: 'A', icon: Flame },
+  { id: 'trail', label: 'Traçado (rastro de luz)', key: 'T', icon: Sparkles },
+  { id: 'draw', label: 'Risco (desenho que fica)', key: 'R', icon: Pencil },
   { id: 'ping', label: 'Ping (ou Alt + clique)', key: 'P', icon: Crosshair }
 ]
 
@@ -138,7 +145,14 @@ function EntityPalette({ theater }: { theater: boolean }): JSX.Element {
   return (
     <section aria-label="Entidades para a mesa" className="flex min-h-0 flex-1 flex-col border-t">
       <div className="grid gap-1.5 p-2">
-        <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{theater ? 'Arraste para o palco' : 'Arraste para o mapa'}</h2>
+        <div className="flex items-center gap-1">
+          <h2 className="flex-1 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{theater ? 'Arraste para o palco' : 'Arraste para o mapa'}</h2>
+          {!theater && (
+            <Button variant="outline" size="sm" className="h-6 px-1.5 text-[11px]" title="Marca um objeto no chão do mapa (arma caída, baú, chave…)" onClick={addObjectToken}>
+              <Sword /> Objeto
+            </Button>
+          )}
+        </div>
         <div className="relative">
           <Search className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <input aria-label="Buscar entidades" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar na Wiki…" className="h-8 w-full rounded-md border border-input bg-background pl-7 pr-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
@@ -307,7 +321,10 @@ export function VttView(): JSX.Element {
         </div>
         <div className="relative min-h-0 flex-1">
           {scene && worldId ? (
-            <VttCanvas key={scene.id} worldId={worldId} scene={scene} onOpenEntity={setDrawerId} />
+            <>
+              <VttCanvas key={scene.id} worldId={worldId} scene={scene} onOpenEntity={setDrawerId} />
+              {scene.mode !== 'theater' && <ToolOptions />}
+            </>
           ) : loading || !indexLoaded ? (
             <div className="flex h-full items-center justify-center text-muted-foreground">
               <Loader2 className="size-6 animate-spin" />
@@ -351,8 +368,12 @@ export function VttView(): JSX.Element {
                   <LightPanel scene={scene} lightId={selection.lights[0]} />
                 ) : selection.walls.length === 1 ? (
                   <WallPanel scene={scene} wallId={selection.walls[0]} />
+                ) : selection.templates.length === 1 ? (
+                  <TemplatePanel scene={scene} templateId={selection.templates[0]} />
+                ) : selection.drawings.length === 1 ? (
+                  <DrawingPanel scene={scene} drawingId={selection.drawings[0]} />
                 ) : (
-                  <p className="p-4 text-sm text-muted-foreground">Clique num token, parede, porta ou luz para editar; arraste no vazio para selecionar vários. O botão do meio do mouse move a câmera. Arraste entidades da lista à esquerda para criar tokens.</p>
+                  <p className="p-4 text-sm text-muted-foreground">Clique num token, parede, porta, luz, área de efeito ou risco para editar; arraste no vazio para selecionar vários. O botão do meio do mouse move a câmera. Arraste entidades da lista à esquerda para criar tokens.</p>
                 ))}
               {tab === 'initiative' && <InitiativePanel scene={scene} />}
               {tab === 'sound' && <SoundPanel worldId={worldId} />}

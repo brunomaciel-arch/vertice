@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Logo } from '@renderer/components/Logo'
-import type { PlayersMessage, VttScene, VttView } from '@shared/types'
+import type { PlayersMessage, TrailStroke, VttScene, VttView } from '@shared/types'
 import { TheaterStage, VttStage, type Ping } from '@renderer/components/vtt/VttStage'
 import { cn } from '@renderer/lib/utils'
 
@@ -21,6 +21,7 @@ export default function PlayersApp(): JSX.Element {
   const [view, setView] = useState<VttView | null>(null)
   const [pings, setPings] = useState<Ping[]>([])
   const [ruler, setRuler] = useState<{ points: number[]; label: string } | null>(null)
+  const [trails, setTrails] = useState<TrailStroke[]>([])
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight })
   const [hint, setHint] = useState(true)
   const boxRef = useRef<HTMLDivElement>(null)
@@ -39,6 +40,7 @@ export default function PlayersApp(): JSX.Element {
         setPings((p) => [...p, { id, x: m.x, y: m.y, color: m.color }])
         setTimeout(() => setPings((p) => p.filter((x) => x.id !== id)), 2600)
       } else if (m.type === 'ruler') setRuler(m.points ? { points: m.points, label: m.label } : null)
+      else if (m.type === 'trail') setTrails(m.trails)
     })
     window.api.vtt.playersReady()
     const onResize = (): void => setSize({ w: window.innerWidth, h: window.innerHeight })
@@ -78,7 +80,7 @@ export default function PlayersApp(): JSX.Element {
       ) : scene.mode === 'theater' ? (
         <TheaterStage worldId={worldId} scene={scene} viewer="players" />
       ) : (
-        <VttStage worldId={worldId} scene={scene} viewer="players" cam={cam} size={size} ruler={ruler} pings={pings} currentTokenId={current?.tokenId ?? null} />
+        <VttStage worldId={worldId} scene={scene} viewer="players" cam={cam} size={size} ruler={ruler} pings={pings} trails={trails} currentTokenId={current?.tokenId ?? null} />
       )}
       {scene && scene.mode === 'tactical' && ini && ini.entries.length > 0 && (
         <aside aria-label="Iniciativa" className="absolute right-3 top-3 w-56 rounded-lg bg-black/70 p-2 text-sm backdrop-blur">

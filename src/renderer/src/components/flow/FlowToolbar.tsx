@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { pickImage } from '@renderer/components/ImagePicker'
 import { useReactFlow } from '@xyflow/react'
 import { Check, Clapperboard, Dices, Frame, ImagePlus, LayoutGrid, Palette, PanelLeftClose, PanelLeftOpen, Play, Redo2, RotateCcw, StickyNote, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -53,7 +54,7 @@ export function FlowToolbar({ listOpen, onToggleList }: { listOpen: boolean; onT
     const worldId = useWorld.getState().worldId
     if (!worldId) return
     try {
-      const path = await window.api.images.pickAndImport(worldId, 'images')
+      const path = await pickImage(worldId, 'images')
       if (path) await addImageFromAsset(path, centerPosition(rf, nodeCount))
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Não foi possível adicionar a imagem.')

@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { ImagePickerDialog } from '@renderer/components/ImagePicker'
 import { NewEntityDialog } from '@renderer/components/entity/NewEntityDialog'
 import { Sidebar } from '@renderer/components/Sidebar'
 import { Topbar } from '@renderer/components/Topbar'
@@ -94,6 +95,7 @@ export function Shell(): JSX.Element {
           {view === 'vtt' && currentWorldId && <VttView key={currentWorldId} />}
         </main>
         <NewEntityDialog />
+        <ImagePickerDialog />
       </div>
     </div>
   )

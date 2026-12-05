@@ -20,6 +20,9 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
 
 - Menções ficam como `[@Nome](entity:<id>)` e callouts como `> [!warning]`, compatíveis com o Obsidian.
 - Imagens coladas ou arrastadas vão para `assets/` e são citadas por caminho relativo.
+- **Escolher imagem**: todo lugar que aceita imagem (avatar, capa do mundo, mapa, retrato da ficha, nó Imagem do
+  Fluxo, imagem no texto, cenário do Teatro, token de objeto) abre o mesmo seletor: "Enviar do computador…" importa um
+  arquivo novo, ou clique numa imagem que já está nos **Arquivos** do mundo (com busca) para reaproveitá-la.
 - **Enquadramento de imagens**: avatar das entidades (menu da imagem na Wiki → "Ajustar enquadramento…"), capa do
   mundo ("Editar detalhes" → "Ajustar enquadramento") e imagens do Fluxo (inspetor → "Ajustar enquadramento").
   O ajuste vale em todo lugar onde a imagem aparece. A imagem original nunca é alterada: só o recorte fica salvo.
@@ -121,7 +124,8 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
 
 - **Janela dos jogadores**: o botão "Janela dos jogadores" abre uma segunda janela limpa (sem painéis do mestre).
   Arraste para a TV / projetor ou compartilhe no Discord; `F11` ou dois cliques deixam em tela cheia.
-  Ela recebe tudo por IPC: mapa, tokens visíveis, névoa, luz, régua, pings, iniciativa e o palco do Teatro.
+  Ela recebe tudo por IPC: mapa, tokens visíveis, névoa, luz, régua, pings, áreas de efeito, riscos, traçados,
+  iniciativa e o palco do Teatro.
   "Seguir minha câmera" faz os jogadores verem o mesmo enquadramento que você; desligado, eles veem o enquadramento
   fixado em "Cena → Fixar minha visão atual". "Tela preta" escurece a tela deles (pausa, troca de cena).
 - **Tokens**: arraste qualquer entidade da lista à esquerda para o mapa. Personagens ficam **ligados à ficha**
@@ -145,6 +149,24 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
   `Enter` terminam; `Backspace` desfaz o último ponto; `Esc` apaga. Os jogadores veem a régua.
 - **Régua inteligente** (botão da régua com um ponto, ao lado de Desfazer): ao arrastar um token, mostra a distância
   percorrida até onde ele vai parar, também para os jogadores (menos tokens ocultos).
+- **Áreas de efeito** (`A`): Cone, Círculo de estouro, Emanação e Linha. Escolha a forma e a cor na barra que
+  aparece sobre o mapa; **clique** cria com 1 célula ou **arraste** do ponto de origem para mirar e
+  dimensionar. A origem fica sempre no centro do quadrado ou do hexágono clicado (sem grade, no ponto exato), e
+  ao soltar uma área arrastada ela volta ao centro da célula (`Alt` deixa livre) (o tamanho anda em células inteiras; `Alt` libera quartos de célula; `Shift` trava o ângulo em 15°).
+  A Emanação começada em cima de um token conta a partir da borda dele e **acompanha o token**. Com `V`, clique na
+  área para selecioná-la: arraste para mover, arraste o ponto branco para mirar/redimensionar, e o painel ajusta
+  forma, tamanho (com a medida em metros/pés), abertura do cone, largura da linha, direção, cor e "Oculta dos
+  jogadores" (`H`). `Delete` exclui.
+- **Ping** (`P` ou `Alt` + clique): um marcador que cai, quica e solta ondas na cor escolhida, nas duas janelas.
+- **Traçado** (`T`): segure o clique e mova; um rastro de luz segue o mouse e some sozinho em menos de um segundo.
+  Os jogadores veem ao vivo. Cor e espessura na barra sobre o mapa. Não fica salvo.
+- **Risco** (`R`): desenho à mão livre que fica no mapa, com cor e espessura ajustáveis. Para apagar, selecione-o com
+  `V` (clique em cima do traço ou caixa de seleção) e aperte `Delete`; o painel também troca cor, espessura e
+  "Oculto dos jogadores".
+- **Objetos no chão**: o botão "Objeto" (acima da lista de entidades) põe um token pequeno no centro da sua visão,
+  com o ícone de uma espada. No painel dá para trocar o ícone (machado, arco, arma de fogo, escudo, poção, chave,
+  baú, moedas, pergaminho, gema, restos, objeto), usar uma imagem (do computador ou dos Arquivos) e renomear
+  (ex.: "Espada do capitão"). Objetos não têm barras nem ficha; `H` oculta.
 - **Teatro da Mente**: cenário + retratos (arraste entidades para o palco; clique para destacar quem fala) + legenda.
 - **Iniciativa**: adiciona tokens, rola usando a fórmula (padrão `1d20 + @{Iniciativa}` da ficha; sem ficha, `1d20`),
   ordena, avança turnos e rodadas; o token da vez brilha nas duas janelas. As rolagens vão para o histórico.
@@ -155,12 +177,14 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
 
 ### Atalhos da Mesa virtual
 
-- `V` selecionar/mover · `M` régua · `F` névoa · `W` paredes · `D` portas · `L` luz · `P` ping (ou `Alt` + clique)
+- `V` selecionar/mover · `M` régua · `F` névoa · `W` paredes · `D` portas · `L` luz · `A` áreas de efeito ·
+  `T` traçado · `R` risco · `P` ping (ou `Alt` + clique)
 - Câmera: **só o botão do meio** arrasta o mapa (em qualquer ferramenta) · roda do mouse: zoom
-- Selecionar e mover: clique seleciona token, parede, porta ou luz e arrastar move; arrastar a partir do vazio
-  desenha uma caixa de seleção (pega tokens, luzes e paredes inteiras dentro dela) · `Shift` + clique ou caixa:
+- Selecionar e mover: clique seleciona token, parede, porta, luz, área de efeito ou risco e arrastar move; arrastar
+  a partir do vazio desenha uma caixa de seleção (pega tokens, luzes, áreas cuja origem está dentro, riscos e
+  paredes inteiros dentro dela) · `Shift` + clique ou caixa:
   adiciona/tira da seleção · três cliques numa parede: seleciona todos os trechos ligados
-- Setas: movem a seleção uma célula · `Alt` ao soltar: sem encaixe na grade · `H`: oculta/mostra tokens
+- Setas: movem a seleção uma célula · `Alt` ao soltar: sem encaixe na grade · `H`: oculta/mostra tokens, áreas e riscos
 - `Delete`: remove tudo o que está selecionado · `Ctrl+Z` / `Ctrl+Y`: desfazer / refazer · `Esc`: cancela
 - `Espaço`: fixa a visão atual para os jogadores · `Shift` + `Espaço`: liga/desliga "Seguir minha câmera"
 - `Esc` dentro de um campo de texto (tamanho da célula, raio da luz…) sai do campo e devolve os atalhos; campos

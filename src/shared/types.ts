@@ -54,6 +54,8 @@ export interface WorldInput {
   summary: string
   /** Token returned by worlds.pickCover(). */
   coverToken?: string | null
+  /** Edit only: an image already in this world's Files (assets/…), copied into assets/covers. */
+  coverFromAsset?: string | null
   removeCover?: boolean
   /** Crop of the cover (kept as is when undefined). */
   coverFraming?: ImageFraming | null
@@ -815,6 +817,46 @@ export interface VttToken {
   bars: TokenBar[]
   conditions: string[]
   showBars: boolean
+  /** Object marker (a dropped weapon, a chest, a key…): small, no bars, shown with an icon or picture. */
+  object?: VttObjectIcon
+}
+
+/** Icons for object tokens (see OBJECT_ICONS in the renderer). */
+export type VttObjectIcon = 'sword' | 'axe' | 'bow' | 'gun' | 'shield' | 'potion' | 'key' | 'chest' | 'coins' | 'scroll' | 'gem' | 'skull' | 'box'
+
+export type VttTemplateKind = 'cone' | 'burst' | 'emanation' | 'line'
+
+/** Area of effect drawn on the map (spells, breath weapons, auras). */
+export interface VttTemplate {
+  id: string
+  kind: VttTemplateKind
+  /** Origin (cone, line) or center (burst, emanation) in map pixels. */
+  x: number
+  y: number
+  /** Length (cone, line) or radius (burst, emanation), in cells. */
+  size: number
+  /** Direction in degrees, 0 = right, clockwise (cone, line). */
+  angle: number
+  /** Cone opening in degrees. */
+  spread: number
+  /** Line width in cells. */
+  width: number
+  color: string
+  /** Only the GM sees it. */
+  hidden: boolean
+  /** Emanation around a token: follows it and counts from the token's edge. */
+  tokenId?: string
+}
+
+/** Freehand mark drawn by the GM (arrows, circles, notes on the map). */
+export interface VttDrawing {
+  id: string
+  /** Polyline in map pixels. */
+  points: number[]
+  color: string
+  /** Stroke width in map pixels. */
+  width: number
+  hidden: boolean
 }
 
 export interface VttWall {
@@ -886,6 +928,8 @@ export interface VttScene {
   tokens: VttToken[]
   walls: VttWall[]
   lights: VttLight[]
+  templates: VttTemplate[]
+  drawings: VttDrawing[]
   fog: { enabled: boolean; ops: FogOp[] }
   lighting: { enabled: boolean; darkness: number }
   theater: { backgroundPath?: string; portraits: VttPortrait[]; spotlightId?: string; caption: string }
@@ -920,8 +964,18 @@ export interface Soundboard {
 }
 
 /** What the players window receives (hidden things are already removed by the GM window). */
+export interface TrailStroke {
+  id: string
+  color: string
+  width: number
+  /** x, y, age (ms) triples. */
+  points: number[]
+}
+
 export type PlayersMessage =
   | { type: 'scene'; worldId: string; scene: VttScene | null; blackout: boolean }
   | { type: 'camera'; view: VttView }
   | { type: 'ping'; x: number; y: number; color: string }
   | { type: 'ruler'; points: number[] | null; label: string }
+  /** Laser pointer: live points as x, y, age-in-ms triples (empty = gone). */
+  | { type: 'trail'; trails: TrailStroke[] }

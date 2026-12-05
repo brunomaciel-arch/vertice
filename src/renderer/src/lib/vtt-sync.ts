@@ -1,4 +1,4 @@
-import type { PlayersMessage, VttScene, VttView } from '@shared/types'
+import type { PlayersMessage, TrailStroke, VttScene, VttView } from '@shared/types'
 import { resolveScene } from '@renderer/lib/vtt-tokens'
 import { useSheets } from '@renderer/store/sheets-store'
 import { useApp } from '@renderer/store/app-store'
@@ -18,6 +18,9 @@ export function sceneForPlayers(raw: VttScene | null): VttScene | null {
     tokens: scene.tokens.filter((t) => !t.hidden).map((t) => (t.showBars ? t : { ...t, bars: [] })),
     // a hidden token's own light would give it away
     lights: scene.lights.filter((l) => !l.tokenId || !hidden.has(l.tokenId)),
+    // areas and marks the GM keeps to themself (and auras of hidden tokens)
+    templates: scene.templates.filter((t) => !t.hidden && (!t.tokenId || !hidden.has(t.tokenId))),
+    drawings: scene.drawings.filter((d) => !d.hidden),
     initiative: { ...scene.initiative, entries: scene.initiative.visible ? scene.initiative.entries.filter((e) => !e.hidden) : [] }
   }
 }
@@ -75,6 +78,10 @@ export function sendPing(x: number, y: number, color: string): void {
 
 export function sendRuler(points: number[] | null, label: string): void {
   send({ type: 'ruler', points, label })
+}
+
+export function sendTrails(trails: TrailStroke[]): void {
+  send({ type: 'trail', trails })
 }
 
 // any change that players can see is pushed to their window

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import type { FogOp, VttScene, VttToken, VttWall } from '@shared/types'
+import type { FogOp, TrailStroke, VttDrawing, VttScene, VttTemplate, VttToken, VttWall } from '@shared/types'
 import { connectedWalls, distToSegment, formatUnits, measure, snap } from '@renderer/lib/vtt-geometry'
-import { pinPlayersView, sendPing, sendRuler, setGmView } from '@renderer/lib/vtt-sync'
+import { pinPlayersView, sendPing, sendRuler, sendTrails, setGmView } from '@renderer/lib/vtt-sync'
+import { hitDrawing, pointInTemplate, simplifyStroke, templateHandle } from '@renderer/lib/vtt-shapes'
+import { TRAIL_LIFE } from './MarksLayer'
 import { resolveScene, tokenFromEntity } from '@renderer/lib/vtt-tokens'
 import { deleteSelection } from '@renderer/lib/vtt-selection'
 import { NO_SELECTION, selectionSize, useVtt, type VttSelection } from '@renderer/store/vtt-store'
@@ -40,7 +42,13 @@ function fogAt(ops: FogOp[], x: number, y: number): FogOp | null {
   return null
 }
 
-type Moving = { tokens: Array<{ id: string; x: number; y: number }>; lights: Array<{ id: string; x: number; y: number }>; walls: Array<{ id: string; c: VttWall['c'] }> }
+type Moving = {
+  tokens: Array<{ id: string; x: number; y: number }>
+  lights: Array<{ id: string; x: number; y: number }>
+  walls: Array<{ id: string; c: VttWall['c'] }>
+  templates: Array<{ id: string; x: number; y: number }>
+  drawings: Array<{ id: string; points: number[] }>
+}
 type Gesture =
   | { kind: 'pan'; sx: number; sy: number; cx: number; cy: number }
   | ({ kind: 'move'; sx: number; sy: number; moved: boolean; key: string; collapse: Hit | null; lead: VttToken | null } & Moving)
@@ -48,9 +56,13 @@ type Gesture =
   | { kind: 'fog'; op: FogOp; sx: number; sy: number; moved: boolean; wx: number; wy: number; add: boolean }
   | { kind: 'ruler'; sx: number; sy: number; moved: boolean; started: boolean }
   | { kind: 'calibrate'; x0: number; y0: number; x1: number; y1: number }
+  | { kind: 'aoe'; tpl: VttTemplate; sx: number; sy: number; moved: boolean }
+  | { kind: 'aim'; id: string }
+  | { kind: 'draw'; stroke: VttDrawing }
+  | { kind: 'trail' }
 
 /** Something under the cursor that the select tool can pick. */
-type Hit = { kind: 'tokens' | 'walls' | 'lights'; id: string; door?: boolean }
+type Hit = { kind: 'tokens' | 'walls' | 'lights' | 'templates' | 'drawings'; id: string; door?: boolean }
 
 /** Screen-pixel pick radii: door handles and lights are small, so they get generous targets. */
 const DOOR_HIT = 12
@@ -72,6 +84,12 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
   camRef.current = cam
   const gesture = useRef<Gesture | null>(null)
   const [draftFog, setDraftFog] = useState<FogOp | null>(null)
+  const [draftTemplate, setDraftTemplate] = useState<VttTemplate | null>(null)
+  const [draftDrawing, setDraftDrawing] = useState<VttDrawing | null>(null)
+  const [trails, setTrails] = useState<TrailStroke[]>([])
+  /** Laser pointer: points with their timestamps; a frame loop ages them and mirrors them to the players. */
+  const trailData = useRef<Array<{ id: string; color: string; width: number; pts: number[] }>>([])
+  const trailLoop = useRef<number | null>(null)
   const [ruler, setRuler] = useState<{ points: number[]; label: string } | null>(null)
   const [draftWall, setDraftWall] = useState<number[] | null>(null)
   const [calib, setCalib] = useState<number[] | null>(null)
@@ -255,7 +273,60 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
       const d = distToSegment(wx, wy, w.c) * z
       if (d < WALL_HIT && d < bestD) [best, bestD] = [{ kind: 'walls', id: w.id, door: w.door }, d]
     }
-    return best
+    if (best) return best
+    // marks on top of areas; the most recent first (as drawn)
+    for (let i = scene.drawings.length - 1; i >= 0; i--) if (hitDrawing(scene.drawings[i], wx, wy, 6 / z)) return { kind: 'drawings', id: scene.drawings[i].id }
+    for (let i = scene.templates.length - 1; i >= 0; i--) if (pointInTemplate(scene.templates[i], wx, wy, scene.grid.size, tokenMap)) return { kind: 'templates', id: scene.templates[i].id }
+    return null
+  }
+  const tokenMap = useMemo(() => new Map(scene.tokens.map((t) => [t.id, t])), [scene.tokens])
+
+  /** Pixels → whole cells (Alt: free, to a quarter cell). */
+  const cellsOf = (px: number, free: boolean): number => {
+    const c = px / scene.grid.size
+    return free ? Math.max(0.25, Math.round(c * 4) / 4) : Math.max(1, Math.round(c))
+  }
+  /** Direction in degrees; Shift snaps to 15°. */
+  const angleOf = (dx: number, dy: number, snapAngle: boolean): number => {
+    const a = (Math.atan2(dy, dx) * 180) / Math.PI
+    return Math.round((snapAngle ? Math.round(a / 15) * 15 : a) * 10) / 10
+  }
+
+  /* Laser pointer: points age out after TRAIL_LIFE; while any is alive, a frame loop redraws and mirrors them. */
+  const lastTrailSend = useRef(0)
+  const tickTrails = (): void => {
+    const now = performance.now()
+    const live: TrailStroke[] = []
+    trailData.current = trailData.current.filter((st) => {
+      let k = 0
+      while (k < st.pts.length && now - st.pts[k + 2] > TRAIL_LIFE) k += 3
+      // keep one expired point so the oldest visible segment still has its start
+      if (k > 3) st.pts = st.pts.slice(k - 3)
+      const drawing = gesture.current?.kind === 'trail' && st === trailData.current[trailData.current.length - 1]
+      if (st.pts.length < 3 || (!drawing && now - st.pts[st.pts.length - 1] > TRAIL_LIFE)) return drawing
+      const pts: number[] = []
+      for (let i = 0; i < st.pts.length; i += 3) pts.push(Math.round(st.pts[i]), Math.round(st.pts[i + 1]), Math.round(now - st.pts[i + 2]))
+      live.push({ id: st.id, color: st.color, width: st.width, points: pts })
+      return true
+    })
+    setTrails(live)
+    if (now - lastTrailSend.current > 33 || live.length === 0) {
+      lastTrailSend.current = now
+      sendTrails(live)
+    }
+    trailLoop.current = live.length > 0 || gesture.current?.kind === 'trail' ? requestAnimationFrame(tickTrails) : null
+  }
+  useEffect(() => () => {
+    if (trailLoop.current) cancelAnimationFrame(trailLoop.current)
+  }, [])
+
+  /** The aim/resize handle of the (single) selected template under the cursor, if any. */
+  const handleAt = (wx: number, wy: number): string | null => {
+    const sel = v().selection.templates
+    if (sel.length !== 1) return null
+    const t = scene.templates.find((x) => x.id === sel[0])
+    const h = t && templateHandle(t, scene.grid.size, tokenMap)
+    return h && Math.hypot(h[0] - wx, h[1] - wy) * camRef.current.z < 12 ? t.id : null
   }
 
   /** Snapshot of what a drag would move: selected tokens, free lights and walls. */
@@ -263,14 +334,23 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
     const t = new Set(sel.tokens)
     const l = new Set(sel.lights)
     const w = new Set(sel.walls)
+    const tp = new Set(sel.templates)
+    const dr = new Set(sel.drawings)
     return {
       tokens: scene.tokens.filter((x) => t.has(x.id)).map((x) => ({ id: x.id, x: x.x, y: x.y })),
       lights: scene.lights.filter((x) => l.has(x.id) && !x.tokenId).map((x) => ({ id: x.id, x: x.x, y: x.y })),
-      walls: scene.walls.filter((x) => w.has(x.id)).map((x) => ({ id: x.id, c: x.c }))
+      walls: scene.walls.filter((x) => w.has(x.id)).map((x) => ({ id: x.id, c: x.c })),
+      templates: scene.templates.filter((x) => tp.has(x.id) && !x.tokenId).map((x) => ({ id: x.id, x: x.x, y: x.y })),
+      drawings: scene.drawings.filter((x) => dr.has(x.id)).map((x) => ({ id: x.id, points: x.points }))
     }
   }
 
   const selectDown = (e: React.PointerEvent, wx: number, wy: number, token: VttToken | null): void => {
+    const aim = handleAt(wx, wy)
+    if (aim) {
+      gesture.current = { kind: 'aim', id: aim }
+      return
+    }
     const hit = pick(wx, wy, token)
     const cur = v().selection
     if (!hit) {
@@ -302,7 +382,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
       v().select(next)
     }
     const moving = movingOf(next)
-    const key = `move:${[...moving.tokens, ...moving.lights, ...moving.walls].map((x) => x.id).join(',')}`
+    const key = `move:${[...moving.tokens, ...moving.lights, ...moving.walls, ...moving.templates, ...moving.drawings].map((x) => x.id).join(',')}`
     // pressing an already-selected item without dragging narrows the selection to it (on release)
     const lead = hit.kind === 'tokens' ? (scene.tokens.find((t) => t.id === hit.id) ?? null) : null
     gesture.current = { kind: 'move', sx: e.clientX, sy: e.clientY, moved: false, key, collapse: has && !e.shiftKey && selectionSize(cur) > 1 ? hit : null, lead, ...moving }
@@ -393,6 +473,42 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
         v().select(token ? { tokens: [token.id] } : { lights: [id] })
         return
       }
+      case 'aoe': {
+        const { kind, color } = v().aoeBrush
+        // areas start at the center of the clicked cell (square or hex); an emanation clicked on a token wraps it and follows it
+        const attach = kind === 'emanation' && token ? token : null
+        const [ox, oy] = attach ? [attach.x, attach.y] : snap(scene.grid, wx, wy, 1)
+        const tpl: VttTemplate = {
+          id: uid(),
+          kind,
+          x: ox,
+          y: oy,
+          size: 1, // one cell; dragging grows it
+          angle: 0,
+          spread: 53,
+          width: 1,
+          color,
+          hidden: false,
+          ...(attach ? { tokenId: attach.id } : {})
+        }
+        gesture.current = { kind: 'aoe', tpl, sx: e.clientX, sy: e.clientY, moved: false }
+        setDraftTemplate(tpl)
+        return
+      }
+      case 'draw': {
+        const { color, width } = v().drawBrush
+        const stroke: VttDrawing = { id: uid(), points: [Math.round(wx * 10) / 10, Math.round(wy * 10) / 10], color, width: Math.round((width / camRef.current.z) * 10) / 10, hidden: false }
+        gesture.current = { kind: 'draw', stroke }
+        setDraftDrawing({ ...stroke, points: [...stroke.points, stroke.points[0] + 0.5, stroke.points[1]] })
+        return
+      }
+      case 'trail': {
+        const { color, width } = v().trailBrush
+        trailData.current.push({ id: uid(), color, width, pts: [wx, wy, performance.now()] })
+        gesture.current = { kind: 'trail' }
+        if (!trailLoop.current) trailLoop.current = requestAnimationFrame(tickTrails)
+        return
+      }
       case 'calibrate':
         gesture.current = { kind: 'calibrate', x0: wx, y0: wy, x1: wx, y1: wy }
         setCalib([wx, wy, wx, wy])
@@ -435,16 +551,56 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
         const t = new Map(g.tokens.map((x) => [x.id, x]))
         const l = new Map(g.lights.map((x) => [x.id, x]))
         const w = new Map(g.walls.map((x) => [x.id, x]))
+        const tp = new Map(g.templates.map((x) => [x.id, x]))
+        const dr = new Map(g.drawings.map((x) => [x.id, x]))
         if (g.lead && v().measureOnDrag) showDragDistance(g.lead, g.lead.x + dx, g.lead.y + dy, false)
         v().mutate(
           (s) => ({
             ...s,
             tokens: t.size ? s.tokens.map((x) => (t.has(x.id) ? { ...x, x: t.get(x.id)!.x + dx, y: t.get(x.id)!.y + dy } : x)) : s.tokens,
             lights: l.size ? s.lights.map((x) => (l.has(x.id) ? { ...x, x: l.get(x.id)!.x + dx, y: l.get(x.id)!.y + dy } : x)) : s.lights,
-            walls: w.size ? s.walls.map((x) => (w.has(x.id) ? (((c) => ({ ...x, c: [c[0] + dx, c[1] + dy, c[2] + dx, c[3] + dy] as VttWall['c'] }))(w.get(x.id)!.c)) : x)) : s.walls
+            walls: w.size ? s.walls.map((x) => (w.has(x.id) ? (((c) => ({ ...x, c: [c[0] + dx, c[1] + dy, c[2] + dx, c[3] + dy] as VttWall['c'] }))(w.get(x.id)!.c)) : x)) : s.walls,
+            templates: tp.size ? s.templates.map((x) => (tp.has(x.id) ? { ...x, x: tp.get(x.id)!.x + dx, y: tp.get(x.id)!.y + dy } : x)) : s.templates,
+            drawings: dr.size ? s.drawings.map((x) => (dr.has(x.id) ? { ...x, points: dr.get(x.id)!.points.map((n, i) => (i % 2 === 0 ? n + dx : n + dy)) } : x)) : s.drawings
           }),
           g.key
         )
+        return
+      }
+      case 'aim': {
+        // drag the tip: cones and lines turn and stretch, circles grow
+        const t = scene.templates.find((x) => x.id === g.id)
+        if (!t) return
+        const ox = t.tokenId ? (tokenMap.get(t.tokenId)?.x ?? t.x) : t.x
+        const oy = t.tokenId ? (tokenMap.get(t.tokenId)?.y ?? t.y) : t.y
+        const extra = t.kind === 'emanation' && t.tokenId ? ((tokenMap.get(t.tokenId)?.size ?? 0) * scene.grid.size) / 2 : 0
+        const cells = cellsOf(Math.hypot(wx - ox, wy - oy) - extra, e.altKey)
+        const angle = t.kind === 'cone' || t.kind === 'line' ? angleOf(wx - ox, wy - oy, e.shiftKey) : t.angle
+        v().mutate((s) => ({ ...s, templates: s.templates.map((x) => (x.id === g.id ? { ...x, size: cells, angle } : x)) }), `aim:${g.id}`)
+        return
+      }
+      case 'aoe': {
+        if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < DRAG_THRESHOLD * 2) return
+        g.moved = true
+        const t = g.tpl
+        const extra = t.kind === 'emanation' && t.tokenId ? ((tokenMap.get(t.tokenId)?.size ?? 0) * scene.grid.size) / 2 : 0
+        const ox = t.tokenId ? (tokenMap.get(t.tokenId)?.x ?? t.x) : t.x
+        const oy = t.tokenId ? (tokenMap.get(t.tokenId)?.y ?? t.y) : t.y
+        g.tpl = { ...t, size: cellsOf(Math.hypot(wx - ox, wy - oy) - extra, e.altKey), angle: t.kind === 'cone' || t.kind === 'line' ? angleOf(wx - ox, wy - oy, e.shiftKey) : t.angle }
+        setDraftTemplate(g.tpl)
+        return
+      }
+      case 'draw': {
+        const p = g.stroke.points
+        const n = p.length
+        if (Math.hypot(wx - p[n - 2], wy - p[n - 1]) * camRef.current.z < 2) return
+        g.stroke = { ...g.stroke, points: [...p, Math.round(wx * 10) / 10, Math.round(wy * 10) / 10] }
+        setDraftDrawing(g.stroke)
+        return
+      }
+      case 'trail': {
+        const cur = trailData.current[trailData.current.length - 1]
+        if (cur) cur.pts.push(wx, wy, performance.now())
         return
       }
       case 'box':
@@ -481,6 +637,21 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
     gesture.current = null
     if (!g) return
     if (g.kind === 'pan') setPanning(false)
+    if (g.kind === 'aoe') {
+      setDraftTemplate(null)
+      const tpl = g.tpl
+      v().mutate((s) => ({ ...s, templates: [...s.templates, tpl] }))
+      v().select({ templates: [tpl.id] })
+      return
+    }
+    if (g.kind === 'draw') {
+      setDraftDrawing(null)
+      const pts = simplifyStroke(g.stroke.points, 1.5 / camRef.current.z)
+      // a click without moving leaves a dot
+      const stroke = { ...g.stroke, points: pts.length >= 4 ? pts : [pts[0], pts[1], pts[0] + 0.5, pts[1]] }
+      v().mutate((s) => ({ ...s, drawings: [...s.drawings, stroke] }))
+      return
+    }
     if (g.kind === 'box') {
       setBox(null)
       if (!g.moved) {
@@ -496,7 +667,10 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
       v().select({
         tokens: add(g.base.tokens, scene.tokens.filter((t) => inside(t.x, t.y)).map((t) => t.id)),
         lights: add(g.base.lights, scene.lights.filter((l) => !l.tokenId && inside(l.x, l.y)).map((l) => l.id)),
-        walls: add(g.base.walls, scene.walls.filter((w) => inside(w.c[0], w.c[1]) && inside(w.c[2], w.c[3])).map((w) => w.id))
+        walls: add(g.base.walls, scene.walls.filter((w) => inside(w.c[0], w.c[1]) && inside(w.c[2], w.c[3])).map((w) => w.id)),
+        templates: add(g.base.templates, scene.templates.filter((t) => !t.tokenId && inside(t.x, t.y)).map((t) => t.id)),
+        drawings: add(g.base.drawings, scene.drawings.filter((d) => d.points.every((n, i) => (i % 2 === 0 ? n >= x0 && n <= x1 : n >= y0 && n <= y1))).map((d) => d.id)),
+        fog: g.base.fog
       })
       return
     }
@@ -509,6 +683,11 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
       if (g.tokens.length && !altDown.current) {
         const ids = new Set(g.tokens.map((t) => t.id))
         v().mutate((s) => ({ ...s, tokens: s.tokens.map((t) => (ids.has(t.id) ? (([x, y]) => ({ ...t, x, y }))(snap(s.grid, t.x, t.y, t.size)) : t)) }), g.key)
+      }
+      // dragged areas land on a cell center too (Alt keeps them free; emanations follow their token)
+      if (g.templates.length && !altDown.current) {
+        const ids = new Set(g.templates.map((t) => t.id))
+        v().mutate((s) => ({ ...s, templates: s.templates.map((t) => (ids.has(t.id) && !t.tokenId ? (([x, y]) => ({ ...t, x, y }))(snap(s.grid, t.x, t.y, 1)) : t)) }), g.key)
       }
       // smart ruler: the final distance stays a moment on screen
       if (g.lead && v().measureOnDrag) {
@@ -661,9 +840,13 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
         const t = new Set(s.selection.tokens)
         const l = new Set(s.selection.lights)
         const w = new Set(s.selection.walls)
+        const tp = new Set(s.selection.templates)
+        const dr = new Set(s.selection.drawings)
         s.mutate(
           (sc) => ({
             ...sc,
+            templates: sc.templates.map((x) => (tp.has(x.id) && !x.tokenId ? { ...x, x: x.x + dx, y: x.y + dy } : x)),
+            drawings: sc.drawings.map((x) => (dr.has(x.id) ? { ...x, points: x.points.map((n, i) => (i % 2 === 0 ? n + dx : n + dy)) } : x)),
             tokens: sc.tokens.map((x) => (t.has(x.id) ? { ...x, x: x.x + dx, y: x.y + dy } : x)),
             lights: sc.lights.map((x) => (l.has(x.id) && !x.tokenId ? { ...x, x: x.x + dx, y: x.y + dy } : x)),
             walls: sc.walls.map((x) => (w.has(x.id) ? { ...x, c: [x.c[0] + dx, x.c[1] + dy, x.c[2] + dx, x.c[3] + dy] as VttWall['c'] } : x))
@@ -672,12 +855,17 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
         )
         return
       }
-      if (e.key.toLowerCase() === 'h' && s.selection.tokens.length) {
-        const ids = new Set(s.selection.tokens)
-        s.mutate((sc) => ({ ...sc, tokens: sc.tokens.map((t) => (ids.has(t.id) ? { ...t, hidden: !t.hidden } : t)) }))
+      if (e.key.toLowerCase() === 'h' && (s.selection.tokens.length || s.selection.templates.length || s.selection.drawings.length)) {
+        const ids = new Set([...s.selection.tokens, ...s.selection.templates, ...s.selection.drawings])
+        s.mutate((sc) => ({
+          ...sc,
+          tokens: sc.tokens.map((t) => (ids.has(t.id) ? { ...t, hidden: !t.hidden } : t)),
+          templates: sc.templates.map((t) => (ids.has(t.id) ? { ...t, hidden: !t.hidden } : t)),
+          drawings: sc.drawings.map((d) => (ids.has(d.id) ? { ...d, hidden: !d.hidden } : d))
+        }))
         return
       }
-      const keys: Record<string, Parameters<typeof s.setTool>[0]> = { v: 'select', m: 'ruler', f: 'fog', w: 'wall', d: 'door', l: 'light', p: 'ping' }
+      const keys: Record<string, Parameters<typeof s.setTool>[0]> = { v: 'select', m: 'ruler', f: 'fog', w: 'wall', d: 'door', l: 'light', p: 'ping', a: 'aoe', t: 'trail', r: 'draw' }
       const t = keys[e.key.toLowerCase()]
       if (t) {
         setDraftWall(null)
@@ -749,6 +937,11 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
       selectedWalls={selection.walls}
       selectedLights={selection.lights}
       selectedFog={selection.fog}
+      selectedTemplates={selection.templates}
+      selectedDrawings={selection.drawings}
+      draftTemplate={draftTemplate}
+      draftDrawing={draftDrawing}
+      trails={trails}
       selectionBox={box}
       currentTokenId={currentTokenId}
       draftFog={draftFog}

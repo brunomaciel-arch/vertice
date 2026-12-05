@@ -158,6 +158,13 @@ export function removeTokens(scene: VttScene, ids: Set<string>): VttScene {
       const { tokenId: _drop, ...free } = l // eslint-disable-line @typescript-eslint/no-unused-vars
       return { ...free, x: t.x, y: t.y }
     }),
+    // an emanation around a removed token stays where the token was, as a free circle
+    templates: scene.templates.map((t) => {
+      const tok = t.tokenId ? pos.get(t.tokenId) : undefined
+      if (!tok) return t
+      const { tokenId: _drop, ...free } = t // eslint-disable-line @typescript-eslint/no-unused-vars
+      return { ...free, x: tok.x, y: tok.y }
+    }),
     initiative: { ...scene.initiative, entries: scene.initiative.entries.filter((e) => !e.tokenId || !ids.has(e.tokenId)) }
   }
 }

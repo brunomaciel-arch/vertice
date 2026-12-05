@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { pickImage } from '@renderer/components/ImagePicker'
 import { EditorContent, useEditor, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Markdown } from '@tiptap/markdown'
@@ -115,7 +116,7 @@ function Toolbar({ editor, worldId, compact }: { editor: Editor; worldId: string
 
   async function insertImage(): Promise<void> {
     try {
-      const rel = await window.api.images.pickAndImport(worldId, 'images')
+      const rel = await pickImage(worldId, 'images')
       if (rel) editor.chain().focus().setImage({ src: rel }).run()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Não foi possível inserir a imagem.')

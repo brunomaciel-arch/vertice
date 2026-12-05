@@ -1,10 +1,10 @@
 import { toast } from 'sonner'
 import { create } from 'zustand'
-import type { Soundboard, VttScene, VttSceneMeta } from '@shared/types'
+import type { Soundboard, VttScene, VttSceneMeta, VttTemplateKind } from '@shared/types'
 import { sceneMeta } from '@shared/vtt-model'
 import { saveQueue } from '@renderer/lib/save-queue'
 
-export type VttTool = 'select' | 'ruler' | 'fog' | 'wall' | 'door' | 'light' | 'ping' | 'calibrate'
+export type VttTool = 'select' | 'ruler' | 'fog' | 'wall' | 'door' | 'light' | 'ping' | 'aoe' | 'trail' | 'draw' | 'calibrate'
 
 /** Mixed selection (the select tool picks and box-selects tokens, walls/doors and free lights together). */
 export interface VttSelection {
@@ -13,6 +13,8 @@ export interface VttSelection {
   lights: string[]
   /** Fog areas (picked with the fog tool). */
   fog: string[]
+  templates: string[]
+  drawings: string[]
 }
 
 /** UI preferences of this computer (never world data): may be unavailable, so always with a fallback. */
@@ -32,9 +34,9 @@ function writePref(key: string, on: boolean): void {
   }
 }
 
-export const NO_SELECTION: VttSelection = { tokens: [], walls: [], lights: [], fog: [] }
+export const NO_SELECTION: VttSelection = { tokens: [], walls: [], lights: [], fog: [], templates: [], drawings: [] }
 
-export const selectionSize = (s: VttSelection): number => s.tokens.length + s.walls.length + s.lights.length + s.fog.length
+export const selectionSize = (s: VttSelection): number => s.tokens.length + s.walls.length + s.lights.length + s.fog.length + s.templates.length + s.drawings.length
 
 interface VttState {
   worldId: string | null
@@ -48,6 +50,14 @@ interface VttState {
   selection: VttSelection
   tool: VttTool
   fogBrush: { mode: 'reveal' | 'hide'; shape: 'brush' | 'rect'; radius: number }
+  /** Area-of-effect tool: shape and colour of the next template. */
+  aoeBrush: { kind: VttTemplateKind; color: string }
+  /** Laser pointer and freehand marks: colour and thickness (screen px for the trail, map px for marks). */
+  trailBrush: { color: string; width: number }
+  drawBrush: { color: string; width: number }
+  setAoeBrush: (p: Partial<VttState['aoeBrush']>) => void
+  setTrailBrush: (p: Partial<VttState['trailBrush']>) => void
+  setDrawBrush: (p: Partial<VttState['drawBrush']>) => void
   /** Players window */
   playersOpen: boolean
   followCamera: boolean
@@ -118,6 +128,12 @@ export const useVtt = create<VttState>()((set, get) => {
     selection: NO_SELECTION,
     tool: 'select',
     fogBrush: { mode: 'reveal', shape: 'brush', radius: 60 },
+    aoeBrush: { kind: 'burst', color: '#ef476f' },
+    trailBrush: { color: '#ffd166', width: 6 },
+    drawBrush: { color: '#ffd166', width: 6 },
+    setAoeBrush: (p) => set((s) => ({ aoeBrush: { ...s.aoeBrush, ...p } })),
+    setTrailBrush: (p) => set((s) => ({ trailBrush: { ...s.trailBrush, ...p } })),
+    setDrawBrush: (p) => set((s) => ({ drawBrush: { ...s.drawBrush, ...p } })),
     playersOpen: false,
     followCamera: true,
     blackout: false,
@@ -236,7 +252,7 @@ export const useVtt = create<VttState>()((set, get) => {
       set({ scene: next, future: future.slice(0, -1), past: [...past, scene], selection: NO_SELECTION })
       save()
     },
-    select: (sel) => set({ selection: { tokens: sel.tokens ?? [], walls: sel.walls ?? [], lights: sel.lights ?? [], fog: sel.fog ?? [] } }),
+    select: (sel) => set({ selection: { tokens: sel.tokens ?? [], walls: sel.walls ?? [], lights: sel.lights ?? [], fog: sel.fog ?? [], templates: sel.templates ?? [], drawings: sel.drawings ?? [] } }),
     setTool: (tool) => set({ tool }),
     setFogBrush: (p) => set((s) => ({ fogBrush: { ...s.fogBrush, ...p } })),
     setPlayers: (p) => set(p),

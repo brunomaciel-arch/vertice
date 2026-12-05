@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import { pickImage } from '@renderer/components/ImagePicker'
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Dices, Eye, EyeOff, ImagePlus, Lightbulb, Loader2, Music, Pause, Play, Plus, Repeat, ScrollText, Square, Swords, Trash2, UserPlus, Volume2, X } from 'lucide-react'
 import { toast } from 'sonner'
-import type { InitiativeEntry, SoundTrack, VttLight, VttScene, VttToken } from '@shared/types'
+import type { InitiativeEntry, SoundTrack, VttDrawing, VttLight, VttScene, VttTemplate, VttTemplateKind, VttToken } from '@shared/types'
 import { TOKEN_COLORS } from '@shared/vtt-model'
 import { Button } from '@renderer/components/ui/button'
 import { Input } from '@renderer/components/ui/input'
@@ -9,7 +10,10 @@ import { NumField } from '@renderer/components/sheet/fields'
 import { checkRoll } from '@renderer/components/sheet/context'
 import { evaluateSheet } from '@renderer/lib/sheet-eval'
 import { formatTime, pauseTrack, playTrack, seekTrack, setTrackLoop, setTrackVolume, stopAll, stopTrack, useSound } from '@renderer/lib/soundboard'
-import { pinPlayersView } from '@renderer/lib/vtt-sync'
+import { getGmView, pinPlayersView } from '@renderer/lib/vtt-sync'
+import { TEMPLATE_LABEL } from '@renderer/lib/vtt-shapes'
+import { formatUnits } from '@renderer/lib/vtt-geometry'
+import { OBJECT_ICON_LIST } from './object-icons'
 import { removeTokens, resolveToken, setTokenBar, sheetConditions, sheetOf, toggleTokenCondition } from '@renderer/lib/vtt-tokens'
 import { connectedWalls } from '@renderer/lib/vtt-geometry'
 import { deleteSelection } from '@renderer/lib/vtt-selection'
@@ -57,7 +61,7 @@ export function naturalSize(src: string): Promise<{ w: number; h: number }> {
 
 export async function pickMap(worldId: string): Promise<{ mapPath: string; mapWidth: number; mapHeight: number } | null> {
   try {
-    const p = await window.api.images.pickAndImport(worldId, 'maps')
+    const p = await pickImage(worldId, 'maps', 'Escolher mapa')
     if (!p) return null
     const { w, h } = await naturalSize(assetUrl(worldId, p))
     return { mapPath: p, mapWidth: w, mapHeight: h }
@@ -103,7 +107,7 @@ export function ScenePanel({ worldId, scene }: { worldId: string; scene: VttScen
             size="sm"
             onClick={async () => {
               try {
-                const p = await window.api.images.pickAndImport(worldId, 'images')
+                const p = await pickImage(worldId, 'images')
                 if (p) mutate((s) => ({ ...s, theater: { ...s.theater, backgroundPath: p } }))
               } catch (e) {
                 toast.error(e instanceof Error ? e.message : 'Não foi possível usar a imagem.')
@@ -350,6 +354,9 @@ export function TokenPanel({ scene, tokenId, onOpenEntity }: { scene: VttScene; 
           </div>
         )}
       </Section>
+      {raw.object && <ObjectSection worldId={useWorld.getState().worldId ?? ''} token={raw} set={set} />}
+      {!raw.object && (
+      <>
       <Section title="Barras" actions={<Toggle checked={raw.showBars} onChange={(on) => set({ showBars: on })}>Jogadores veem</Toggle>}>
         {t.bars.length === 0 && <p className="text-xs text-muted-foreground">{linkedSheet ? 'A ficha não tem barras de recurso.' : 'Sem barras.'}</p>}
         {t.bars.map((b, i) => (
@@ -421,6 +428,8 @@ export function TokenPanel({ scene, tokenId, onOpenEntity }: { scene: VttScene; 
           </div>
         )}
       </Section>
+      </>
+      )}
       <Section title="Aparência">
         <label className="grid gap-1">
           <span className={label}>Tamanho (células)</span>
@@ -892,7 +901,9 @@ export function SelectionPanel({ scene, selection }: { scene: VttScene; selectio
     walls && `${walls} parede${walls === 1 ? '' : 's'}`,
     doors && `${doors} porta${doors === 1 ? '' : 's'}`,
     selection.lights.length && `${selection.lights.length} luz${selection.lights.length === 1 ? '' : 'es'}`,
-    selection.fog.length && `${selection.fog.length} área${selection.fog.length === 1 ? '' : 's'} de névoa`
+    selection.fog.length && `${selection.fog.length} área${selection.fog.length === 1 ? '' : 's'} de névoa`,
+    selection.templates.length && `${selection.templates.length} área${selection.templates.length === 1 ? '' : 's'} de efeito`,
+    selection.drawings.length && `${selection.drawings.length} risco${selection.drawings.length === 1 ? '' : 's'}`
   ].filter(Boolean)
   const ids = new Set(selection.tokens)
   const allHidden = selection.tokens.length > 0 && scene.tokens.filter((t) => ids.has(t.id)).every((t) => t.hidden)
@@ -911,5 +922,238 @@ export function SelectionPanel({ scene, selection }: { scene: VttScene; selectio
         <Trash2 /> Excluir selecionados
       </Button>
     </Section>
+  )
+}
+
+/* ============================ object tokens ============================ */
+
+/** A small marker for something lying on the map (a dropped weapon, a chest, a key), placed at the GM's view center. */
+export function addObjectToken(): void {
+  const s = useVtt.getState()
+  if (!s.scene) return
+  const view = getGmView()
+  const cell = s.scene.grid.size
+  const x = view ? view.x + view.w / 2 : s.scene.mapWidth / 2
+  const y = view ? view.y + view.h / 2 : s.scene.mapHeight / 2
+  const id = uid()
+  const token: VttToken = { id, name: 'Arma caída', linkMode: 'instance', x: Math.round(x / cell) * cell + cell / 4, y: Math.round(y / cell) * cell + cell / 4, size: 0.5, color: '#f4a261', hidden: false, light: 0, bars: [], conditions: [], showBars: false, object: 'sword' }
+  s.mutate((sc) => ({ ...sc, tokens: [...sc.tokens, token] }))
+  s.select({ tokens: [id] })
+}
+
+function ObjectSection({ worldId, token, set }: { worldId: string; token: VttToken; set: (p: Partial<VttToken>, key?: string) => void }): JSX.Element {
+  return (
+    <Section title="Objeto">
+      <div role="radiogroup" aria-label="Ícone do objeto" className="grid grid-cols-7 gap-1">
+        {OBJECT_ICON_LIST.map(({ id, label: l, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={token.object === id && !token.imagePath}
+            aria-label={l}
+            title={l}
+            onClick={() => set({ object: id, imagePath: undefined, framing: undefined })}
+            className={cn('flex aspect-square items-center justify-center rounded-md border', token.object === id && !token.imagePath ? 'border-primary bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-accent')}
+          >
+            <Icon className="size-4" />
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-1.5">
+        <Button
+          variant="outline"
+          size="sm"
+          className="flex-1"
+          onClick={async () => {
+            const p = await pickImage(worldId, 'images', 'Imagem do objeto')
+            if (p) set({ imagePath: p, framing: null })
+          }}
+        >
+          <ImagePlus /> {token.imagePath ? 'Trocar imagem' : 'Usar imagem'}
+        </Button>
+        {token.imagePath && (
+          <Button variant="ghost" size="sm" onClick={() => set({ imagePath: undefined, framing: undefined })}>
+            Usar ícone
+          </Button>
+        )}
+      </div>
+      <p className="text-[11px] text-muted-foreground">Objetos não têm barras nem ficha: servem para marcar o que está no chão (uma arma caída, um baú, uma chave). Dê um nome que os jogadores entendam.</p>
+    </Section>
+  )
+}
+
+/* ============================ areas of effect ============================ */
+
+const MARK_COLORS = ['#ef476f', '#f4a261', '#ffd166', '#06d6a0', '#8ecae6', '#118ab2', '#c77dff', '#f8f9fa']
+
+function ColorRow({ value, onPick, labelText }: { value: string; onPick: (c: string) => void; labelText: string }): JSX.Element {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={labelText}>
+      {MARK_COLORS.map((c) => (
+        <button key={c} type="button" role="radio" aria-checked={value === c} aria-label={`${labelText} ${c}`} onClick={() => onPick(c)} className={cn('size-5 rounded-full border-2', value === c ? 'border-foreground' : 'border-transparent')} style={{ background: c }} />
+      ))}
+      <label title="Outra cor" className={cn('relative size-5 cursor-pointer overflow-hidden rounded-full border-2', MARK_COLORS.includes(value) ? 'border-dashed border-muted-foreground' : 'border-foreground')} style={{ background: MARK_COLORS.includes(value) ? 'conic-gradient(#ef476f, #ffd166, #06d6a0, #8ecae6, #c77dff, #ef476f)' : value }}>
+        <input type="color" aria-label={`${labelText}: outra`} value={value} onChange={(e) => onPick(e.target.value)} className="absolute inset-0 cursor-pointer opacity-0" />
+      </label>
+    </div>
+  )
+}
+
+export const TEMPLATE_KINDS: Array<{ id: VttTemplateKind; hint: string }> = [
+  { id: 'cone', hint: 'Sai de um ponto e abre em leque (sopros, jatos).' },
+  { id: 'burst', hint: 'Círculo a partir de um ponto (bola de fogo, explosão).' },
+  { id: 'emanation', hint: 'Aura em volta de um token, contada da borda dele; acompanha o token.' },
+  { id: 'line', hint: 'Faixa reta a partir de um ponto (relâmpago, rajada).' }
+]
+
+export function TemplatePanel({ scene, templateId }: { scene: VttScene; templateId: string }): JSX.Element | null {
+  const mutate = useVtt((s) => s.mutate)
+  const entities = useWorld((s) => s.entities)
+  const t = scene.templates.find((x) => x.id === templateId)
+  if (!t) return null
+  const set = (p: Partial<VttTemplate>, key?: string): void => mutate((s) => ({ ...s, templates: s.templates.map((x) => (x.id === templateId ? { ...x, ...p } : x)) }), key ?? `tpl:${templateId}`)
+  const emap = new Map(entities.map((e) => [e.id, e]))
+  const units = (cells: number): string => formatUnits(cells * scene.grid.unitsPerCell, scene.grid.unit)
+  const circle = t.kind === 'burst' || t.kind === 'emanation'
+  return (
+    <Section title="Área de efeito">
+      <div role="radiogroup" aria-label="Forma da área" className="grid grid-cols-2 gap-1.5">
+        {TEMPLATE_KINDS.map((k) => (
+          <Button key={k.id} size="sm" role="radio" aria-checked={t.kind === k.id} variant={t.kind === k.id ? 'default' : 'outline'} title={k.hint} onClick={() => set({ kind: k.id, ...(k.id !== 'emanation' ? { tokenId: undefined } : {}) })}>
+            {TEMPLATE_LABEL[k.id]}
+          </Button>
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="grid gap-1">
+          <span className={label}>{circle ? 'Raio' : 'Comprimento'} (células)</span>
+          <NumField aria-label="Tamanho da área" value={t.size} min={0.25} max={500} step={1} onChange={(n) => set({ size: n })} />
+          <span className="text-[11px] text-muted-foreground">{units(t.size)}</span>
+        </label>
+        {t.kind === 'line' && (
+          <label className="grid gap-1">
+            <span className={label}>Largura (células)</span>
+            <NumField aria-label="Largura da linha" value={t.width} min={0.25} max={50} step={1} onChange={(n) => set({ width: n })} />
+            <span className="text-[11px] text-muted-foreground">{units(t.width)}</span>
+          </label>
+        )}
+        {t.kind === 'cone' && (
+          <label className="grid gap-1">
+            <span className={label}>Abertura (graus)</span>
+            <NumField aria-label="Abertura do cone" value={t.spread} min={5} max={360} step={1} onChange={(n) => set({ spread: n })} />
+            <span className="text-[11px] text-muted-foreground">53° = largura igual ao comprimento; 90° = quarto de círculo</span>
+          </label>
+        )}
+        {(t.kind === 'cone' || t.kind === 'line') && (
+          <label className="grid gap-1">
+            <span className={label}>Direção (graus)</span>
+            <NumField aria-label="Direção da área" value={t.angle} min={-360} max={360} step={15} onChange={(n) => set({ angle: n })} />
+          </label>
+        )}
+      </div>
+      {t.kind === 'emanation' && (
+        <label className="grid gap-1">
+          <span className={label}>Em volta de</span>
+          <select
+            aria-label="Token da emanação"
+            className="h-8 rounded-md border bg-background px-2 text-sm"
+            value={t.tokenId ?? ''}
+            onChange={(e) => {
+              const tok = scene.tokens.find((x) => x.id === e.target.value)
+              const old = t.tokenId ? scene.tokens.find((x) => x.id === t.tokenId) : undefined
+              set(tok ? { tokenId: tok.id, x: tok.x, y: tok.y } : { tokenId: undefined, x: old?.x ?? t.x, y: old?.y ?? t.y })
+            }}
+          >
+            <option value="">Ponto fixo no mapa</option>
+            {scene.tokens.map((x) => (
+              <option key={x.id} value={x.id}>
+                {resolveToken(x, emap).name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <ColorRow value={t.color} labelText="Cor da área" onPick={(c) => set({ color: c })} />
+      <Toggle checked={t.hidden} onChange={(on) => set({ hidden: on })}>
+        Oculta dos jogadores (H)
+      </Toggle>
+      <p className="text-[11px] text-muted-foreground">Arraste a área para mover; arraste o ponto branco para mirar e mudar o tamanho (Shift: ângulos de 15°, Alt: tamanho livre).</p>
+      <Button variant="ghost" size="sm" className="text-destructive" onClick={deleteSelection}>
+        <Trash2 /> Excluir área
+      </Button>
+    </Section>
+  )
+}
+
+export function DrawingPanel({ scene, drawingId }: { scene: VttScene; drawingId: string }): JSX.Element | null {
+  const mutate = useVtt((s) => s.mutate)
+  const d = scene.drawings.find((x) => x.id === drawingId)
+  if (!d) return null
+  const set = (p: Partial<VttDrawing>, key?: string): void => mutate((s) => ({ ...s, drawings: s.drawings.map((x) => (x.id === drawingId ? { ...x, ...p } : x)) }), key ?? `drw:${drawingId}`)
+  return (
+    <Section title="Risco">
+      <ColorRow value={d.color} labelText="Cor do risco" onPick={(c) => set({ color: c })} />
+      <label className="flex items-center gap-2 text-xs">
+        <span className="text-muted-foreground">Espessura</span>
+        <input type="range" aria-label="Espessura do risco" min={1} max={80} step={1} value={d.width} onChange={(e) => set({ width: Number(e.target.value) })} className="min-w-0 flex-1 accent-[hsl(var(--primary))]" />
+        <span className="w-8 text-right tabular-nums">{Math.round(d.width)}</span>
+      </label>
+      <Toggle checked={d.hidden} onChange={(on) => set({ hidden: on })}>
+        Oculto dos jogadores (H)
+      </Toggle>
+      <Button variant="ghost" size="sm" className="text-destructive" onClick={deleteSelection}>
+        <Trash2 /> Excluir risco
+      </Button>
+    </Section>
+  )
+}
+
+/** Options of the drawing tools, shown over the map while one of them is active. */
+export function ToolOptions(): JSX.Element | null {
+  const tool = useVtt((s) => s.tool)
+  const aoe = useVtt((s) => s.aoeBrush)
+  const trail = useVtt((s) => s.trailBrush)
+  const draw = useVtt((s) => s.drawBrush)
+  if (tool !== 'aoe' && tool !== 'trail' && tool !== 'draw') return null
+  const v = useVtt.getState
+  return (
+    <div role="toolbar" aria-label="Opções da ferramenta" className="absolute left-3 top-3 z-10 grid max-w-[min(560px,calc(100%-24px))] gap-2 rounded-lg border bg-card/95 p-2 text-xs shadow-lg backdrop-blur">
+      {tool === 'aoe' && (
+        <>
+          <div role="radiogroup" aria-label="Forma da nova área" className="flex flex-wrap gap-1">
+            {TEMPLATE_KINDS.map((k) => (
+              <Button key={k.id} size="sm" className="h-7" role="radio" aria-checked={aoe.kind === k.id} variant={aoe.kind === k.id ? 'default' : 'outline'} title={k.hint} onClick={() => v().setAoeBrush({ kind: k.id })}>
+                {TEMPLATE_LABEL[k.id]}
+              </Button>
+            ))}
+          </div>
+          <ColorRow value={aoe.color} labelText="Cor da nova área" onPick={(c) => v().setAoeBrush({ color: c })} />
+          <p className="text-muted-foreground">Clique para criar com 1 célula (a partir do centro do quadrado ou hexágono), ou arraste para mirar e dimensionar. {aoe.kind === 'emanation' ? 'Comece em cima de um token para a aura acompanhá-lo.' : ''}</p>
+        </>
+      )}
+      {(tool === 'trail' || tool === 'draw') && (
+        <>
+          <ColorRow value={tool === 'trail' ? trail.color : draw.color} labelText={tool === 'trail' ? 'Cor do traçado' : 'Cor do risco'} onPick={(c) => (tool === 'trail' ? v().setTrailBrush({ color: c }) : v().setDrawBrush({ color: c }))} />
+          <label className="flex items-center gap-2">
+            <span className="text-muted-foreground">Espessura</span>
+            <input
+              type="range"
+              aria-label={tool === 'trail' ? 'Espessura do traçado' : 'Espessura do risco'}
+              min={2}
+              max={tool === 'trail' ? 24 : 40}
+              step={1}
+              value={tool === 'trail' ? trail.width : draw.width}
+              onChange={(e) => (tool === 'trail' ? v().setTrailBrush({ width: Number(e.target.value) }) : v().setDrawBrush({ width: Number(e.target.value) }))}
+              className="min-w-0 flex-1 accent-[hsl(var(--primary))]"
+            />
+            <span className="w-6 text-right tabular-nums">{tool === 'trail' ? trail.width : draw.width}</span>
+          </label>
+          <p className="text-muted-foreground">
+            {tool === 'trail' ? 'Segure o clique e mova: um rastro de luz segue o mouse e some sozinho. Os jogadores veem.' : 'Segure o clique e desenhe. O risco fica no mapa; para apagar, selecione-o com V e aperte Delete.'}
+          </p>
+        </>
+      )}
+    </div>
   )
 }
