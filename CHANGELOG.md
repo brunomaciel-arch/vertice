@@ -3,6 +3,30 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões seguem
 [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.3.0] — 2026-12-07
+
+### Mesa virtual
+- **Configurações de Mesa** (`C`): perfis de Mesa por mundo, com Referência (Condições, Alcance em células, Dano com
+  rolagem, Regras/Notas) e Trackers (contadores e contagens regressivas, cada um podendo aparecer para os
+  jogadores). Perfis podem ser criados, renomeados, duplicados, exportados/importados em `.json` e excluídos.
+- **Condições agora são do VTT**: o painel do token usa as condições do perfil ativo, com ícone no token (mestre e
+  jogadores). Tokens ligados guardam as condições por personagem (valem em todas as cenas); cópias próprias, na
+  cena. Alcance "Mostrar no token" cria uma emanação oculta do tamanho certo.
+- **Cartões no mapa**: tudo o que se clica no mapa (tokens, objetos, paredes, portas, luzes, áreas de efeito,
+  riscos, névoa, seleção múltipla) abre um cartão de configuração ao lado, que segue a câmera, evita cobrir o item
+  e some durante o arraste. A aba "Seleção" saiu do painel direito, que ficou mais estreito (Cena, Iniciativa, Sons).
+- **Alcances no token**: o cartão do token lista os alcances do perfil; cada um liga/desliga uma emanação com o nome
+  do alcance, só para o mestre ou também para os jogadores.
+- **Ordem do perfil**: itens da Referência e contadores mudam de posição arrastando a alça (ou com ↑ ↓), na hora.
+- **Limpar a tela**: `]` esconde o painel lateral direito e `[` a lista de cenas (também por botões). A escolha fica
+  lembrada neste computador.
+- Correção: tokens podiam parar de encaixar na grade depois de um `Alt` perdido (ex.: `Alt+Tab` para a janela dos
+  jogadores); o estado do `Alt` agora vem do próprio movimento do mouse.
+
+### Fichas
+- O bloco **Condições** saiu das fichas e dos modelos. Fichas antigas mostram o bloco só para consulta; na primeira
+  abertura do mundo, os nomes e as condições ativas dos personagens ligados passam para as Configurações de Mesa.
+
 ## [1.2.1] — 2026-12-05
 
 ### Mesa virtual

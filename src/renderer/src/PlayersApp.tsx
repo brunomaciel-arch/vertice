@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Logo } from '@renderer/components/Logo'
-import type { PlayersMessage, TrailStroke, VttScene, VttView } from '@shared/types'
+import type { PlayersMessage, PlayersTable, TrailStroke, VttScene, VttView } from '@shared/types'
 import { TheaterStage, VttStage, type Ping } from '@renderer/components/vtt/VttStage'
 import { cn } from '@renderer/lib/utils'
 
@@ -22,6 +22,7 @@ export default function PlayersApp(): JSX.Element {
   const [pings, setPings] = useState<Ping[]>([])
   const [ruler, setRuler] = useState<{ points: number[]; label: string } | null>(null)
   const [trails, setTrails] = useState<TrailStroke[]>([])
+  const [table, setTable] = useState<PlayersTable>({ trackers: [], icons: {} })
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight })
   const [hint, setHint] = useState(true)
   const boxRef = useRef<HTMLDivElement>(null)
@@ -34,6 +35,7 @@ export default function PlayersApp(): JSX.Element {
         setWorldId(m.worldId)
         setScene(m.scene)
         setBlackout(m.blackout)
+        if (m.table) setTable(m.table)
       } else if (m.type === 'camera') setView(m.view)
       else if (m.type === 'ping') {
         const id = globalThis.crypto.randomUUID()
@@ -80,7 +82,7 @@ export default function PlayersApp(): JSX.Element {
       ) : scene.mode === 'theater' ? (
         <TheaterStage worldId={worldId} scene={scene} viewer="players" />
       ) : (
-        <VttStage worldId={worldId} scene={scene} viewer="players" cam={cam} size={size} ruler={ruler} pings={pings} trails={trails} currentTokenId={current?.tokenId ?? null} />
+        <VttStage worldId={worldId} scene={scene} viewer="players" cam={cam} size={size} ruler={ruler} pings={pings} trails={trails} currentTokenId={current?.tokenId ?? null} conditionIcons={table.icons} />
       )}
       {scene && scene.mode === 'tactical' && ini && ini.entries.length > 0 && (
         <aside aria-label="Iniciativa" className="absolute right-3 top-3 w-56 rounded-lg bg-black/70 p-2 text-sm backdrop-blur">
@@ -93,6 +95,27 @@ export default function PlayersApp(): JSX.Element {
               </li>
             ))}
           </ol>
+        </aside>
+      )}
+      {scene && table.trackers.length > 0 && (
+        <aside aria-label="Contadores" className="absolute left-3 top-3 grid w-56 gap-1.5 rounded-lg bg-black/70 p-2 text-sm backdrop-blur">
+          {table.trackers.map((t) => (
+            <div key={t.id} data-player-tracker={t.name} className="rounded px-2 py-1">
+              <div className="flex items-baseline gap-2">
+                <span className="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wide text-white/70">{t.name}</span>
+                <span className={cn('font-display text-xl font-bold tabular-nums', t.kind === 'countdown' && t.value === 0 ? 'text-red-400' : 'text-amber-300')}>
+                  {t.kind === 'countdown' ? `${t.value}/${t.max}` : t.value}
+                </span>
+              </div>
+              {t.kind === 'countdown' && t.max <= 24 && (
+                <div className="mt-1 flex gap-0.5" aria-hidden="true">
+                  {Array.from({ length: t.max }, (_, i) => (
+                    <span key={i} className={cn('h-1.5 flex-1 rounded-full', i < t.value ? 'bg-amber-300' : 'bg-white/15')} />
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
         </aside>
       )}
       <div className={cn('pointer-events-none absolute inset-0 bg-black transition-opacity duration-700', blackout ? 'opacity-100' : 'opacity-0')} />

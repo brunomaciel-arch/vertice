@@ -86,11 +86,14 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
 
 ## Fichas, Bestiário e Rolador
 
-- **Modos Jogar e Editar**: em Jogar você clica para rolar, marca condições, gasta recursos e move itens. Em Editar
+- **Modos Jogar e Editar**: em Jogar você clica para rolar, gasta recursos e move itens. Em Editar
   você adiciona, reordena (arrastando pela alça ⠿) e configura blocos, e escolhe 1, 2 ou 3 colunas por ficha e por bloco.
 - **Blocos**: Atributos, Perícias (soma, parada de dados ou role abaixo), Barras de recurso (com barra invertida para
-  Estresse/Corrupção), Valores e fórmulas, Ações e ataques, Condições, Contadores e relógios, Inventário em lista (com
+  Estresse/Corrupção), Valores e fórmulas, Ações e ataques, Contadores e relógios, Inventário em lista (com
   carga), Inventário em grade 2D, Cartas de habilidade, Tags com grau, Texto livre (com @menções) e Retrato.
+- **Condições** não ficam mais nas fichas: elas são da Mesa virtual (veja "Configurações de Mesa"). Fichas antigas
+  mostram o bloco Condições só para consulta, com um aviso; os nomes dele foram copiados para o perfil de Mesa na
+  primeira vez que o mundo abriu com a versão 1.3, e pode excluir o bloco no modo Editar.
 - **Fórmulas**: `@{Força}`, `@{Força.mod}`, `@{PV.max}`, `@{Tag}`, `@{Inventário.total}`, com `+ − × ÷ ^ ( )` e
   `floor, ceil, round, min, max, abs, clamp, if`. Tudo recalcula sozinho; referência circular e nome desconhecido
   aparecem em vermelho com a explicação. O motor é um parser próprio: nunca usa `eval`.
@@ -129,18 +132,18 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
   "Seguir minha câmera" faz os jogadores verem o mesmo enquadramento que você; desligado, eles veem o enquadramento
   fixado em "Cena → Fixar minha visão atual". "Tela preta" escurece a tela deles (pausa, troca de cena).
 - **Tokens**: arraste qualquer entidade da lista à esquerda para o mapa. Personagens ficam **ligados à ficha**
-  (PV e condições mudados na mesa mudam a ficha, e vice-versa). Criaturas entram como **cópia própria** (cada lobo
-  com seus PV). Dá para trocar no painel "Seleção". `H` oculta dos jogadores; dois cliques abrem a ficha ao lado.
+  (PV mudado na mesa muda a ficha, e vice-versa; as condições acompanham o personagem em todas as cenas).
+  Criaturas entram como **cópia própria** (cada lobo com seus PV e suas condições). Dá para trocar no cartão do token. `H` oculta dos jogadores; dois cliques abrem a ficha ao lado.
 - **Grade**: quadrada, hexagonal ou nenhuma; tamanho, deslocamento, unidade por célula e "Calibrar pela imagem"
   (arraste um retângulo sobre uma célula desenhada no mapa).
 - **Névoa de guerra**: pincel ou retângulo, revelar ou esconder; "Cobrir tudo" / "Revelar tudo". O mestre vê a
   névoa translúcida; os jogadores veem preto. Com a ferramenta `F`, **arrastar pinta** e **um clique sem arrastar
-  seleciona** a área já pintada naquele ponto: o painel troca entre Revelar e Esconder, e `Delete` ou "Excluir área"
+  seleciona** a área já pintada naquele ponto: o cartão da área troca entre Revelar e Esconder, e `Delete` ou "Excluir área"
   apaga. `Shift` + clique seleciona várias áreas.
 - **Paredes e luz**: `W` desenha paredes encadeadas (Enter ou botão direito termina), `D` cria portas, `L` põe luzes.
   Com a iluminação dinâmica ligada, só o que a luz alcança aparece; paredes e portas fechadas bloqueiam.
-  Portas: um clique seleciona (o painel tem "Aberta" e "Excluir porta"); dois cliques abrem/fecham.
-  Luzes podem ser fixadas a um token (painel da luz → "Fixar a um token", painel do token → "Luz do token", ou
+  Portas: um clique seleciona (o cartão tem "Aberta" e "Excluir porta"); dois cliques abrem/fecham.
+  Luzes podem ser fixadas a um token (cartão da luz → "Fixar a um token", cartão do token → "Luz do token", ou
   clique num token com a ferramenta `L`): acompanham o token e somem para os jogadores se ele estiver oculto.
   A **cor** da luz tinge de verdade o que ela ilumina (nas duas janelas); "Cor" regula a intensidade do tom
   (0% = luz branca) e o círculo tracejado abre um seletor para qualquer cor.
@@ -154,19 +157,40 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
   dimensionar. A origem fica sempre no centro do quadrado ou do hexágono clicado (sem grade, no ponto exato), e
   ao soltar uma área arrastada ela volta ao centro da célula (`Alt` deixa livre) (o tamanho anda em células inteiras; `Alt` libera quartos de célula; `Shift` trava o ângulo em 15°).
   A Emanação começada em cima de um token conta a partir da borda dele e **acompanha o token**. Com `V`, clique na
-  área para selecioná-la: arraste para mover, arraste o ponto branco para mirar/redimensionar, e o painel ajusta
+  área para selecioná-la: arraste para mover, arraste o ponto branco para mirar/redimensionar, e o cartão ajusta
   forma, tamanho (com a medida em metros/pés), abertura do cone, largura da linha, direção, cor e "Oculta dos
   jogadores" (`H`). `Delete` exclui.
 - **Ping** (`P` ou `Alt` + clique): um marcador que cai, quica e solta ondas na cor escolhida, nas duas janelas.
 - **Traçado** (`T`): segure o clique e mova; um rastro de luz segue o mouse e some sozinho em menos de um segundo.
   Os jogadores veem ao vivo. Cor e espessura na barra sobre o mapa. Não fica salvo.
 - **Risco** (`R`): desenho à mão livre que fica no mapa, com cor e espessura ajustáveis. Para apagar, selecione-o com
-  `V` (clique em cima do traço ou caixa de seleção) e aperte `Delete`; o painel também troca cor, espessura e
+  `V` (clique em cima do traço ou caixa de seleção) e aperte `Delete`; o cartão também troca cor, espessura e
   "Oculto dos jogadores".
 - **Objetos no chão**: o botão "Objeto" (acima da lista de entidades) põe um token pequeno no centro da sua visão,
-  com o ícone de uma espada. No painel dá para trocar o ícone (machado, arco, arma de fogo, escudo, poção, chave,
+  com o ícone de uma espada. No cartão dá para trocar o ícone (machado, arco, arma de fogo, escudo, poção, chave,
   baú, moedas, pergaminho, gema, restos, objeto), usar uma imagem (do computador ou dos Arquivos) e renomear
   (ex.: "Espada do capitão"). Objetos não têm barras nem ficha; `H` oculta.
+- **Configurações de Mesa** (`C` ou o botão na barra): painel por cima do mapa com **perfis de Mesa**, um por
+  sistema ou campanha (Renomear, Novo, Duplicar, Exportar/Importar `.json` para levar a outro mundo, Excluir).
+  - **Referência**: busca e filtros Tudo / Condição / Alcance / Dano / Regra-nota. Clique num item para ver tudo;
+    "Adicionar" e "Editar" mudam tipo, ícone (um emoji; `Win` + `.` abre o seletor do Windows), nome e descrição.
+    Condições com um token selecionado têm "Aplicar ao token"; alcances (em células, com a medida na unidade da
+    grade) têm "Mostrar no token", que cria uma emanação oculta em volta dele; dano tem "Rolar".
+  - **Trackers**: contadores (Medo, Ameaça… com − e +) e contagens regressivas (começam num número e descem até
+    zero, com barrinhas). O olho mostra o contador na janela dos jogadores, no canto superior esquerdo.
+  - **Ordem**: arraste um item pela alça ⠿ (ou foque a alça e use ↑ ↓) para mudar a posição; vale na hora em
+    todo lugar (lista, cartão do token). Contadores também se reordenam assim.
+  - **Condições nos tokens**: o cartão do token lista as condições do perfil ativo; o ícone aparece no token nas
+    duas janelas. "Nova condição" no cartão do token já cria no perfil. Renomear uma condição renomeia nos tokens
+    da cena aberta; condições que não estão no perfil ativo aparecem tracejadas e um clique as tira.
+- **Cartão de configuração**: clicar em qualquer coisa no mapa (token, objeto, parede, porta, luz, área de efeito,
+  risco, área de névoa, ou vários itens de uma vez) abre um cartão ao lado dela, como no PresenceVTT. Ele segue a
+  câmera, troca de lado perto das bordas, some enquanto você arrasta e fecha com `Esc`, com o X ou clicando no vazio.
+  O cartão do token tem nome, cor, oculto, remover, tamanho, ficha, iniciativa, vínculo, barras, condições,
+  **alcances** do perfil (cada um liga/desliga uma emanação com o nome do alcance em volta do token; "Só você vê" /
+  "Jogadores veem" troca a visibilidade de todos) e luz do token.
+- **Limpar a tela**: o painel lateral direito agora tem só Cena, Iniciativa e Sons, mais estreito. `]` (ou o botão
+  no canto direito da barra) o esconde e `[` esconde a lista de cenas. `Ctrl+\` recolhe o menu principal.
 - **Teatro da Mente**: cenário + retratos (arraste entidades para o palco; clique para destacar quem fala) + legenda.
 - **Iniciativa**: adiciona tokens, rola usando a fórmula (padrão `1d20 + @{Iniciativa}` da ficha; sem ficha, `1d20`),
   ordena, avança turnos e rodadas; o token da vez brilha nas duas janelas. As rolagens vão para o histórico.
@@ -186,6 +210,7 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
   adiciona/tira da seleção · três cliques numa parede: seleciona todos os trechos ligados
 - Setas: movem a seleção uma célula · `Alt` ao soltar: sem encaixe na grade · `H`: oculta/mostra tokens, áreas e riscos
 - `Delete`: remove tudo o que está selecionado · `Ctrl+Z` / `Ctrl+Y`: desfazer / refazer · `Esc`: cancela
+- `C`: Configurações de Mesa · `]`: painel lateral direito · `[`: lista de cenas
 - `Espaço`: fixa a visão atual para os jogadores · `Shift` + `Espaço`: liga/desliga "Seguir minha câmera"
 - `Esc` dentro de um campo de texto (tamanho da célula, raio da luz…) sai do campo e devolve os atalhos; campos
   numéricos só aceitam números (e o sinal de menos quando o valor pode ser negativo)

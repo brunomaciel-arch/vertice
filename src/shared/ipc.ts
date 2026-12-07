@@ -26,6 +26,8 @@ import type {
   SheetMeta,
   PlayersMessage,
   Soundboard,
+  TableProfile,
+  TableSettings,
   VttScene,
   VttSceneMeta,
   ImportAssetsResult,
@@ -125,6 +127,10 @@ export const IPC = {
   vttDelete: 'vtt:delete',
   vttSoundRead: 'vtt:sound-read',
   vttSoundWrite: 'vtt:sound-write',
+  vttTableRead: 'vtt:table-read',
+  vttTableWrite: 'vtt:table-write',
+  vttTableExport: 'vtt:table-export',
+  vttTableImport: 'vtt:table-import',
   vttPickAudio: 'vtt:pick-audio',
   vttPlayersOpen: 'vtt:players-open',
   vttPlayersClose: 'vtt:players-close',
@@ -238,6 +244,12 @@ export interface Api {
     delete(worldId: string, id: string): Promise<void>
     readSoundboard(worldId: string): Promise<Soundboard>
     writeSoundboard(worldId: string, board: Soundboard): Promise<void>
+    /** Configurações de Mesa (created with defaults, and the sheets' old conditions, on first read). */
+    readTable(worldId: string): Promise<TableSettings>
+    writeTable(worldId: string, table: TableSettings): Promise<void>
+    exportTableProfile(profile: TableProfile): Promise<ExportResult>
+    /** null when the dialog was cancelled. */
+    importTableProfile(): Promise<TableProfile | null>
     /** Copies audio files into assets/audio; returns their relative paths. */
     pickAudio(worldId: string): Promise<string[]>
     openPlayers(): Promise<void>

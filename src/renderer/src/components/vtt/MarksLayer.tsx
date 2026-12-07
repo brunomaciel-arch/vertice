@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import type { TrailStroke, VttDrawing, VttScene, VttTemplate, VttToken } from '@shared/types'
 import { formatUnits } from '@renderer/lib/vtt-geometry'
-import { templateHandle, templateOrigin, templatePath } from '@renderer/lib/vtt-shapes'
+import { templateHandle, templateOrigin, templatePath, templateReach } from '@renderer/lib/vtt-shapes'
 
 /** Areas of effect and freehand marks, drawn in map coordinates (inside the world-transformed layer). */
 export const MarksLayer = memo(function MarksLayer({
@@ -81,7 +81,7 @@ export function TemplateLabels({
         if (!o || !h) return null
         const [hx, hy] = toScreen(h[0], h[1])
         const [ox, oy] = toScreen(o[0], o[1])
-        const label = t.kind === 'line' ? `${units(t.size)} × ${units(t.width)}` : units(t.size)
+        const label = (t.label ? `${t.label} · ` : '') + (t.kind === 'line' ? `${units(t.size)} × ${units(t.width)}` : units(t.size))
         const isSel = sel.has(t.id) || t === draftTemplate
         // label beside the tip (cone, line) or at the center (circles)
         const [lx, ly] = t.kind === 'burst' || t.kind === 'emanation' ? [ox, oy] : [hx, hy]
@@ -90,6 +90,11 @@ export function TemplateLabels({
             {(isSel || t === draftTemplate) && (
               <text data-template-label x={lx} y={ly - 10} textAnchor="middle" className="fill-white font-bold" style={{ fontSize: 13, paintOrder: 'stroke', stroke: '#000', strokeWidth: 4 }}>
                 {label}
+              </text>
+            )}
+            {t.label && (t.kind === 'burst' || t.kind === 'emanation') && !isSel && (
+              <text data-template-name={t.label} x={ox} y={toScreen(o[0], o[1] - templateReach(t, cell, tokens))[1] - 4} textAnchor="middle" className="font-semibold" style={{ fontSize: 11, fill: t.color, paintOrder: 'stroke', stroke: '#000', strokeWidth: 3 }}>
+                {t.label}
               </text>
             )}
             {sel.has(t.id) && <circle data-template-handle={t.id} cx={hx} cy={hy} r={7} fill="#ffffff" stroke={t.color} strokeWidth={3} />}

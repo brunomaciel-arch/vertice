@@ -74,7 +74,8 @@ function template(t: Record<string, unknown>, tokenIds: Set<string>): VttTemplat
     width: num(t.width, 1, 0.25, 50),
     color: color(t.color, '#ef476f'),
     hidden: t.hidden === true,
-    ...(kind === 'emanation' && tokenId && tokenIds.has(tokenId) ? { tokenId } : {})
+    ...(kind === 'emanation' && tokenId && tokenIds.has(tokenId) ? { tokenId } : {}),
+    ...(typeof t.label === 'string' && t.label.trim() ? { label: t.label.trim().slice(0, 40) } : {})
   }
 }
 

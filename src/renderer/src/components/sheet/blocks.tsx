@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { pickImage } from '@renderer/components/ImagePicker'
-import { AlertTriangle, Check, Dices, ImagePlus, Minus, Plus, RotateCcw, Shield, Sparkles, Swords, X } from 'lucide-react'
+import { AlertTriangle, Dices, ImagePlus, Minus, Plus, RotateCcw, Shield, Sparkles, Swords, X } from 'lucide-react'
 import { toast } from 'sonner'
-import type { ActionItem, CardItem, ConditionItem, CounterItem, InventoryListItem, ResourceItem, SheetBlock, SkillItem, TagItem, ValueItem } from '@shared/types'
+import type { ActionItem, CardItem, CounterItem, InventoryListItem, ResourceItem, SheetBlock, SkillItem, TagItem, ValueItem } from '@shared/types'
 import { RESOURCE_COLORS } from '@shared/sheet-model'
 import { Button } from '@renderer/components/ui/button'
 import { SyncedEditor } from '@renderer/components/SyncedEditor'
@@ -381,52 +381,21 @@ function ActionsView({ block }: { block: BlockOf<'actions'> }): JSX.Element {
 
 /* -------------------------------- conditions --------------------------------- */
 
+/** Conditions moved to the VTT ("Configurações de Mesa"); old sheets keep the block, read-only, until it is removed. */
 function ConditionsView({ block }: { block: BlockOf<'conditions'> }): JSX.Element {
-  const { mode } = useSheetCtx()
-  const items = useItems(block)
-  if (mode === 'edit') {
-    return (
-      <div className="grid gap-2">
-        {block.items.map((it, i) => (
-          <div key={it.id} className="edit-row">
-            <TextField aria-label="Nome da condição" className="er-name" value={it.name} onChange={(v) => items.edit(it.id, { name: v })} />
-            <TextField aria-label={`Efeito de ${it.name}`} className="er-main" placeholder="Efeito (aparece ao passar o mouse)" value={it.description} onChange={(v) => items.edit(it.id, { description: v })} />
-            <RowTools className="er-tools" index={i} count={block.items.length} label={it.name} onMove={(to) => items.moveTo(i, to)} onRemove={() => items.remove(it.id)} />
-          </div>
-        ))}
-        <AddRow label="Adicionar condição" onAdd={() => items.add({ id: uid(), name: `Condição ${block.items.length + 1}`, description: '', active: false } as ConditionItem)} />
-      </div>
-    )
-  }
-  if (block.items.length === 0) return <Empty>Sem condições.</Empty>
-  const active = block.items.filter((c) => c.active)
   return (
-    <div className="grid gap-2">
-      <div className="flex flex-wrap gap-1.5">
-        {block.items.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            aria-pressed={c.active}
-            title={c.description || undefined}
-            onClick={() => items.edit(c.id, { active: !c.active })}
-            className={cn('flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs', c.active ? 'border-amber-500 bg-amber-500/15 font-semibold text-amber-500' : 'text-muted-foreground hover:bg-accent')}
-          >
-            {c.active && <Check className="size-3" />}
-            {c.name}
-          </button>
-        ))}
-      </div>
-      {active.some((c) => c.description) && (
-        <ul className="grid gap-0.5 text-xs">
-          {active
-            .filter((c) => c.description)
-            .map((c) => (
-              <li key={c.id}>
-                <span className="font-semibold text-amber-500">{c.name}:</span> {c.description}
-              </li>
-            ))}
-        </ul>
+    <div className="grid gap-2 text-xs">
+      <p className="rounded-md border border-dashed p-2 text-muted-foreground">
+        As condições agora ficam na <strong className="text-foreground">Mesa virtual → Configurações de Mesa</strong> e são marcadas direto nos tokens. Este bloco antigo não é mais usado: os nomes dele foram copiados para o perfil de Mesa e você pode excluí-lo no modo de edição.
+      </p>
+      {block.items.length > 0 && (
+        <div className="flex flex-wrap gap-1.5" aria-label="Condições antigas">
+          {block.items.map((c) => (
+            <span key={c.id} title={c.description || undefined} className="rounded-full border px-2.5 py-0.5 text-muted-foreground">
+              {c.name}
+            </span>
+          ))}
+        </div>
       )}
     </div>
   )

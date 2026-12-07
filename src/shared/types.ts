@@ -844,6 +844,8 @@ export interface VttTemplate {
   color: string
   /** Only the GM sees it. */
   hidden: boolean
+  /** Name of the profile range it shows ("Curto"), drawn on the map; ranges toggled from the token popup. */
+  label?: string
   /** Emanation around a token: follows it and counts from the token's edge. */
   tokenId?: string
 }
@@ -963,6 +965,58 @@ export interface Soundboard {
   tracks: SoundTrack[]
 }
 
+/* ------------------------------ table settings ------------------------------ */
+
+/** Reference cards of a table profile: conditions (toggled on tokens), ranges in cells, damage and free rules/notes. */
+export type TableEntryKind = 'condition' | 'range' | 'damage' | 'rule'
+
+export interface TableEntry {
+  id: string
+  kind: TableEntryKind
+  name: string
+  /** A short emoji or symbol shown on tokens and in the list ('' = none). */
+  icon: string
+  description: string
+  /** range: distance in grid cells. */
+  cells?: number
+  /** damage: dice formula ("2d6+3"). */
+  formula?: string
+}
+
+/** counter: a free number (Medo, Ameaça). countdown: starts at `max` and ticks down to 0 (rituals, fuses). */
+export interface TableTracker {
+  id: string
+  kind: 'counter' | 'countdown'
+  name: string
+  value: number
+  max: number
+  showPlayers: boolean
+}
+
+/** "Perfil de Mesa": the reference and trackers of one game system or campaign. */
+export interface TableProfile {
+  id: string
+  name: string
+  entries: TableEntry[]
+  trackers: TableTracker[]
+}
+
+/** vtt/_table.json — "Configurações de Mesa" of a world. */
+export interface TableSettings {
+  schemaVersion: 1
+  activeProfileId: string
+  profiles: TableProfile[]
+  /** Active conditions of linked tokens, by entity: they follow the character from scene to scene. */
+  entityConditions: Record<string, string[]>
+}
+
+/** What the players see of the table settings. */
+export interface PlayersTable {
+  trackers: TableTracker[]
+  /** Condition name → icon, to draw the markers on tokens. */
+  icons: Record<string, string>
+}
+
 /** What the players window receives (hidden things are already removed by the GM window). */
 export interface TrailStroke {
   id: string
@@ -973,7 +1027,7 @@ export interface TrailStroke {
 }
 
 export type PlayersMessage =
-  | { type: 'scene'; worldId: string; scene: VttScene | null; blackout: boolean }
+  | { type: 'scene'; worldId: string; scene: VttScene | null; blackout: boolean; table?: PlayersTable }
   | { type: 'camera'; view: VttView }
   | { type: 'ping'; x: number; y: number; color: string }
   | { type: 'ruler'; points: number[] | null; label: string }

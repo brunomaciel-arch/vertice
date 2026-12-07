@@ -1,6 +1,8 @@
-import type { PlayersMessage, TrailStroke, VttScene, VttView } from '@shared/types'
+import type { PlayersMessage, PlayersTable, TableSettings, TrailStroke, VttScene, VttView } from '@shared/types'
+import { activeProfile, profileConditions } from '@shared/table-model'
 import { resolveScene } from '@renderer/lib/vtt-tokens'
 import { useSheets } from '@renderer/store/sheets-store'
+import { useTable } from '@renderer/store/table-store'
 import { useApp } from '@renderer/store/app-store'
 import { useVtt } from '@renderer/store/vtt-store'
 import { useWorld } from '@renderer/store/world-store'
@@ -25,6 +27,18 @@ export function sceneForPlayers(raw: VttScene | null): VttScene | null {
   }
 }
 
+/** Trackers the GM chose to show, and the condition icons drawn on tokens. */
+let tableCache: { table: TableSettings; out: PlayersTable } | null = null
+export function tableForPlayers(table: TableSettings): PlayersTable {
+  if (tableCache?.table === table) return tableCache.out
+  const p = activeProfile(table)
+  const icons: Record<string, string> = {}
+  for (const e of profileConditions(p)) if (e.icon) icons[e.name] = e.icon
+  const out = { trackers: p.trackers.filter((t) => t.showPlayers), icons }
+  tableCache = { table, out }
+  return out
+}
+
 let gmView: VttView | null = null
 let sceneTimer: ReturnType<typeof setTimeout> | null = null
 let cameraFrame = 0
@@ -39,7 +53,7 @@ export function broadcastScene(now = false): void {
     sceneTimer = null
     const s = useVtt.getState()
     if (!s.worldId) return
-    send({ type: 'scene', worldId: s.worldId, scene: sceneForPlayers(s.scene), blackout: s.blackout })
+    send({ type: 'scene', worldId: s.worldId, scene: sceneForPlayers(s.scene), blackout: s.blackout, table: tableForPlayers(useTable.getState().table) })
     const view = s.followCamera ? gmView : (s.scene?.playersView ?? null)
     if (view) send({ type: 'camera', view })
   }
@@ -91,6 +105,10 @@ useVtt.subscribe((s, prev) => {
 // a linked token changes when its page (name, avatar) or its sheet (PV, conditions) changes
 useWorld.subscribe((s, prev) => {
   if (s.entities !== prev.entities && useVtt.getState().scene?.tokens.some((t) => t.entityId)) broadcastScene()
+})
+// trackers shown to the players, condition icons and the conditions of linked tokens
+useTable.subscribe((s, prev) => {
+  if (s.table !== prev.table) broadcastScene()
 })
 useSheets.subscribe((s, prev) => {
   if (s.docs !== prev.docs && useVtt.getState().scene?.tokens.some((t) => t.entityId)) broadcastScene()

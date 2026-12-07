@@ -1,6 +1,6 @@
 import { toast } from 'sonner'
 import { create } from 'zustand'
-import type { Soundboard, VttScene, VttSceneMeta, VttTemplateKind } from '@shared/types'
+import type { Soundboard, TableEntryKind, VttScene, VttSceneMeta, VttTemplateKind } from '@shared/types'
 import { sceneMeta } from '@shared/vtt-model'
 import { saveQueue } from '@renderer/lib/save-queue'
 
@@ -67,6 +67,14 @@ interface VttState {
   setMeasureOnDrag: (on: boolean) => void
   soundboard: Soundboard
   soundLoaded: boolean
+  /** GM screen layout (per-computer preferences): scene list on the left, tabbed panel on the right. */
+  listOpen: boolean
+  rightOpen: boolean
+  setListOpen: (open: boolean) => void
+  setRightOpen: (open: boolean) => void
+  /** "Configurações de Mesa" floating panel. */
+  tablePanel: { open: boolean; tab: 'reference' | 'trackers'; filter: TableEntryKind | 'all' }
+  setTablePanel: (p: Partial<VttState['tablePanel']>) => void
 
   loadIndex: (worldId: string) => Promise<void>
   reset: () => void
@@ -144,6 +152,18 @@ export const useVtt = create<VttState>()((set, get) => {
     },
     soundboard: { schemaVersion: 1, tracks: [] },
     soundLoaded: false,
+    listOpen: readPref('vertice.vtt.listOpen', true),
+    rightOpen: readPref('vertice.vtt.rightOpen', true),
+    setListOpen: (open) => {
+      writePref('vertice.vtt.listOpen', open)
+      set({ listOpen: open })
+    },
+    setRightOpen: (open) => {
+      writePref('vertice.vtt.rightOpen', open)
+      set({ rightOpen: open })
+    },
+    tablePanel: { open: false, tab: 'reference', filter: 'all' },
+    setTablePanel: (p) => set((s) => ({ tablePanel: { ...s.tablePanel, ...p } })),
 
     loadIndex: async (worldId) => {
       set({ worldId, index: [], indexLoaded: false, activeSceneId: null, scene: null, past: [], future: [], selection: NO_SELECTION, soundLoaded: false, soundboard: { schemaVersion: 1, tracks: [] } })

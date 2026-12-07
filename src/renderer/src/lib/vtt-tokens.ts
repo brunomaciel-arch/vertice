@@ -2,16 +2,17 @@ import type { Entity, SheetBlock, SheetDoc, TokenBar, VttScene, VttToken } from 
 import { TOKEN_COLORS } from '@shared/vtt-model'
 import { evaluateSheet } from '@renderer/lib/sheet-eval'
 import { useSheets } from '@renderer/store/sheets-store'
+import { useTable } from '@renderer/store/table-store'
 import { useWorld } from '@renderer/store/world-store'
 
 /*
- * Tokens and the Wiki. A "linked" token is a window onto its entity: name, avatar, bars (resource blocks) and
- * active conditions come live from the page and the sheet, and editing them in the VTT edits the sheet.
+ * Tokens and the Wiki. A "linked" token is a window onto its entity: name, avatar and bars (resource blocks) come
+ * live from the page and the sheet, and editing the bars in the VTT edits the sheet. Its conditions belong to the
+ * table ("Configurações de Mesa", by entity), so they follow the character from scene to scene.
  * An "instance" token keeps its own bars and conditions (three goblins of one Bestiário sheet).
  */
 
 type ResourceBlock = Extract<SheetBlock, { type: 'resources' }>
-type ConditionBlock = Extract<SheetBlock, { type: 'conditions' }>
 
 export function sheetOf(entity: Entity | undefined): SheetDoc | undefined {
   if (!entity?.linkedSheetId) return undefined
@@ -35,18 +36,6 @@ export function sheetBars(doc: SheetDoc): TokenBar[] {
   return out
 }
 
-export function sheetConditions(doc: SheetDoc): { all: string[]; active: string[] } {
-  const all: string[] = []
-  const active: string[] = []
-  for (const b of doc.blocks)
-    if (b.type === 'conditions')
-      for (const c of (b as ConditionBlock).items) {
-        all.push(c.name)
-        if (c.active) active.push(c.name)
-      }
-  return { all, active }
-}
-
 /** Token as it is drawn: linked data filled in. */
 export function resolveToken(t: VttToken, entities: Map<string, Entity>): VttToken {
   const e = t.entityId ? entities.get(t.entityId) : undefined
@@ -58,16 +47,18 @@ export function resolveToken(t: VttToken, entities: Map<string, Entity>): VttTok
     ...t,
     ...image,
     name: e.name,
-    ...(doc ? { bars: sheetBars(doc), conditions: sheetConditions(doc).active } : {})
+    conditions: useTable.getState().table.entityConditions[e.id] ?? [],
+    ...(doc ? { bars: sheetBars(doc) } : {})
   }
 }
 
-let cache: { scene: VttScene; entities: unknown; docs: unknown; out: VttScene } | null = null
+let cache: { scene: VttScene; entities: unknown; docs: unknown; conds: unknown; out: VttScene } | null = null
 
 export function resolveScene(scene: VttScene): VttScene {
   const entities = useWorld.getState().entities
   const docs = useSheets.getState().docs
-  if (cache && cache.scene === scene && cache.entities === entities && cache.docs === docs) return cache.out
+  const conds = useTable.getState().table.entityConditions
+  if (cache && cache.scene === scene && cache.entities === entities && cache.docs === docs && cache.conds === conds) return cache.out
   const map = new Map(entities.map((e) => [e.id, e]))
   const out: VttScene = {
     ...scene,
@@ -89,7 +80,7 @@ export function resolveScene(scene: VttScene): VttScene {
       })
     }
   }
-  cache = { scene, entities, docs, out }
+  cache = { scene, entities, docs, conds, out }
   return out
 }
 
@@ -132,18 +123,21 @@ export function setTokenBar(token: VttToken, index: number, value: number, mutat
   mutateScene((t) => ({ ...t, bars: t.bars.map((b, i) => (i === index ? { ...b, current: value } : b)) }))
 }
 
-/** Turns a condition on or off: linked tokens toggle the sheet's condition, instances keep their own list. */
+/** Turns a condition on or off: linked tokens keep theirs in the table (by entity), instances in the scene. */
 export function toggleTokenCondition(token: VttToken, name: string, mutateScene: (fn: (t: VttToken) => VttToken) => void): void {
-  const e = token.entityId ? useWorld.getState().entities.find((x) => x.id === token.entityId) : undefined
-  const doc = token.linkMode === 'linked' ? sheetOf(e) : undefined
-  if (doc && sheetConditions(doc).all.includes(name)) {
-    useSheets.getState().update(doc.id, (d) => ({
-      ...d,
-      blocks: d.blocks.map((b) => (b.type === 'conditions' ? { ...b, items: b.items.map((c) => (c.name === name ? { ...c, active: !c.active } : c)) } : b))
-    }))
+  const flip = (list: string[]): string[] => (list.includes(name) ? list.filter((c) => c !== name) : [...list, name].slice(-20))
+  if (token.linkMode === 'linked' && token.entityId) {
+    const eid = token.entityId
+    useTable.getState().update((t) => {
+      const next = flip(t.entityConditions[eid] ?? [])
+      const entityConditions = { ...t.entityConditions }
+      if (next.length) entityConditions[eid] = next
+      else delete entityConditions[eid]
+      return { ...t, entityConditions }
+    })
     return
   }
-  mutateScene((t) => ({ ...t, conditions: t.conditions.includes(name) ? t.conditions.filter((c) => c !== name) : [...t.conditions, name] }))
+  mutateScene((t) => ({ ...t, conditions: flip(t.conditions) }))
 }
 
 /** Removes tokens and their initiative entries; their attached lights stay where the token was, as free lights. */

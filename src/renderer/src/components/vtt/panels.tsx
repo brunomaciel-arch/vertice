@@ -14,7 +14,9 @@ import { getGmView, pinPlayersView } from '@renderer/lib/vtt-sync'
 import { TEMPLATE_LABEL } from '@renderer/lib/vtt-shapes'
 import { formatUnits } from '@renderer/lib/vtt-geometry'
 import { OBJECT_ICON_LIST } from './object-icons'
-import { removeTokens, resolveToken, setTokenBar, sheetConditions, sheetOf, toggleTokenCondition } from '@renderer/lib/vtt-tokens'
+import { activeProfile, CONDITION_NAME_MAX, profileConditions } from '@shared/table-model'
+import { useTable } from '@renderer/store/table-store'
+import { removeTokens, resolveToken, setTokenBar, sheetOf, toggleTokenCondition } from '@renderer/lib/vtt-tokens'
 import { connectedWalls } from '@renderer/lib/vtt-geometry'
 import { deleteSelection } from '@renderer/lib/vtt-selection'
 import { assetUrl, cn } from '@renderer/lib/utils'
@@ -30,7 +32,7 @@ const label = 'text-xs font-medium text-muted-foreground'
 
 function Section({ title, children, actions }: { title: string; children: React.ReactNode; actions?: React.ReactNode }): JSX.Element {
   return (
-    <section className="grid gap-2 border-b p-3">
+    <section className="grid grid-cols-1 gap-2 border-b p-3">
       <div className="flex items-center gap-2">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
         <span className="ml-auto flex gap-1">{actions}</span>
@@ -86,7 +88,7 @@ export function ScenePanel({ worldId, scene }: { worldId: string; scene: VttScen
           <span className={label}>Nome</span>
           <Input aria-label="Nome da cena" value={scene.name} maxLength={120} onChange={(e) => mutate((s) => ({ ...s, name: e.target.value }), 'name')} />
         </label>
-        <div role="radiogroup" aria-label="Modo da cena" className="flex rounded-md border p-0.5 text-sm">
+        <div role="radiogroup" aria-label="Modo da cena" className="flex rounded-md border p-0.5 text-xs">
           {(
             [
               ['tactical', 'Tático (mapa e grade)'],
@@ -151,7 +153,7 @@ export function ScenePanel({ worldId, scene }: { worldId: string; scene: VttScen
             {scene.mapPath && <p className="text-[11px] text-muted-foreground">{scene.mapWidth} × {scene.mapHeight} px</p>}
           </Section>
           <Section title="Grade">
-            <div role="radiogroup" aria-label="Tipo de grade" className="flex rounded-md border p-0.5 text-sm">
+            <div role="radiogroup" aria-label="Tipo de grade" className="flex rounded-md border p-0.5 text-xs">
               {(
                 [
                   ['square', 'Quadrada'],
@@ -159,7 +161,7 @@ export function ScenePanel({ worldId, scene }: { worldId: string; scene: VttScen
                   ['none', 'Sem grade']
                 ] as const
               ).map(([t, l]) => (
-                <button key={t} type="button" role="radio" aria-checked={g.type === t} onClick={() => setGrid({ type: t })} className={cn('flex-1 rounded px-2 py-1', g.type === t ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>
+                <button key={t} type="button" role="radio" aria-checked={g.type === t} onClick={() => setGrid({ type: t })} className={cn('flex-1 rounded px-1 py-1', g.type === t ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>
                   {l}
                 </button>
               ))}
@@ -290,8 +292,8 @@ export function ScenePanel({ worldId, scene }: { worldId: string; scene: VttScen
       )}
       <Section title="Visão dos jogadores">
         <p className="text-[11px] text-muted-foreground">Com "Seguir minha câmera" desligado, os jogadores veem o enquadramento fixado aqui.</p>
-        <Button variant="outline" size="sm" className="justify-between" onClick={() => pinPlayersView() && toast.success('Enquadramento dos jogadores fixado.')}>
-          Fixar minha visão atual para os jogadores
+        <Button variant="outline" size="sm" className="h-auto min-h-8 justify-between whitespace-normal py-1 text-left" onClick={() => pinPlayersView() && toast.success('Enquadramento dos jogadores fixado.')}>
+          Fixar minha visão atual
           <kbd className="rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground">Espaço</kbd>
         </Button>
         <p className="text-[11px] text-muted-foreground">Atalhos: Espaço fixa a visão atual; Shift+Espaço liga/desliga "Seguir minha câmera".</p>
@@ -302,9 +304,24 @@ export function ScenePanel({ worldId, scene }: { worldId: string; scene: VttScen
 
 /* ================================== Token ================================== */
 
+const RANGE_COLORS = ['#8ecae6', '#06d6a0', '#ffd166', '#f4a261', '#ef476f', '#c77dff']
+
+/** Profile ranges shown around a token: an emanation of that size, labelled with the range name. */
+function toggleTokenRange(tokenId: string, name: string, cells: number, index: number): void {
+  v().mutate((s) => {
+    const has = s.templates.some((t) => t.tokenId === tokenId && t.label === name)
+    if (has) return { ...s, templates: s.templates.filter((t) => !(t.tokenId === tokenId && t.label === name)) }
+    const tok = s.tokens.find((t) => t.id === tokenId)
+    if (!tok) return s
+    const tpl: VttTemplate = { id: uid(), kind: 'emanation', x: tok.x, y: tok.y, size: Math.max(0.25, cells), angle: 0, spread: 53, width: 1, color: RANGE_COLORS[index % RANGE_COLORS.length], hidden: true, tokenId, label: name }
+    return { ...s, templates: [...s.templates, tpl] }
+  })
+}
+
 export function TokenPanel({ scene, tokenId, onOpenEntity }: { scene: VttScene; tokenId: string; onOpenEntity: (id: string) => void }): JSX.Element | null {
   const mutate = useVtt((s) => s.mutate)
   const entities = useWorld((s) => s.entities)
+  const table = useTable((s) => s.table)
   useSheets((s) => s.docs)
   const raw = scene.tokens.find((t) => t.id === tokenId)
   const [newCond, setNewCond] = useState('')
@@ -316,138 +333,76 @@ export function TokenPanel({ scene, tokenId, onOpenEntity }: { scene: VttScene; 
   const linkedSheet = raw.linkMode === 'linked' && !!doc
   const set = (p: Partial<VttToken>, key?: string): void => mutate((s) => ({ ...s, tokens: s.tokens.map((x) => (x.id === tokenId ? { ...x, ...p } : x)) }), key)
   const mutateToken = (fn: (x: VttToken) => VttToken): void => mutate((s) => ({ ...s, tokens: s.tokens.map((x) => (x.id === tokenId ? fn(x) : x)) }), `bars:${tokenId}`)
-  const condOptions = linkedSheet && doc ? sheetConditions(doc).all : [...new Set([...raw.conditions, 'Caído', 'Agarrado', 'Atordoado', 'Envenenado', 'Cego', 'Amedrontado'])]
+  const profile = activeProfile(table)
+  const condList = profileConditions(profile)
+  const ranges = profile.entries.filter((e) => e.kind === 'range')
+  const shownRanges = scene.templates.filter((x) => x.tokenId === tokenId && x.label)
+  // conditions still on the token that the profile no longer has (renamed elsewhere, another profile)
+  const strays = t.conditions.filter((c) => !condList.some((x) => x.name === c))
+  const addCondition = (): void => {
+    const name = newCond.trim().slice(0, CONDITION_NAME_MAX)
+    if (!name) return
+    if (!condList.some((x) => x.name.toLocaleLowerCase('pt-BR') === name.toLocaleLowerCase('pt-BR')))
+      useTable.getState().updateProfile((p) => ({ ...p, entries: [...p.entries, { id: uid(), kind: 'condition', name, icon: '', description: '' }] }))
+    const existing = condList.find((x) => x.name.toLocaleLowerCase('pt-BR') === name.toLocaleLowerCase('pt-BR'))?.name ?? name
+    if (!t.conditions.includes(existing)) toggleTokenCondition(raw, existing, mutateToken)
+    setNewCond('')
+  }
+  const units = (cells: number): string => formatUnits(cells * scene.grid.unitsPerCell, scene.grid.unit)
+  const rangesHidden = shownRanges.every((x) => x.hidden)
 
   return (
     <div>
-      <Section title="Token">
-        {raw.entityId && raw.linkMode === 'linked' ? (
-          <p className="font-semibold">{t.name}</p>
-        ) : (
-          <Input aria-label="Nome do token" value={raw.name} maxLength={80} onChange={(e) => set({ name: e.target.value }, 'tname')} />
-        )}
-        {entity && (
-          <div className="grid gap-1.5">
-            <div role="radiogroup" aria-label="Vínculo do token" className="flex rounded-md border p-0.5 text-xs">
-              {(
-                [
-                  ['linked', 'Ligado à ficha'],
-                  ['instance', 'Cópia própria']
-                ] as const
-              ).map(([m, l]) => (
-                <button
-                  key={m}
-                  type="button"
-                  role="radio"
-                  aria-checked={raw.linkMode === m}
-                  onClick={() => set(m === 'instance' && raw.linkMode === 'linked' ? { linkMode: m, name: t.name, bars: t.bars, conditions: t.conditions } : { linkMode: m })}
-                  className={cn('flex-1 rounded px-2 py-1', raw.linkMode === m ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}
-                >
-                  {l}
-                </button>
-              ))}
-            </div>
-            <p className="text-[11px] text-muted-foreground">{raw.linkMode === 'linked' ? 'PV e condições são os da ficha: mudar aqui muda a ficha.' : 'PV e condições só deste token (ex.: vários goblins da mesma ficha).'}</p>
-            <Button variant="outline" size="sm" onClick={() => onOpenEntity(entity.id)}>
-              <ScrollText /> Ver ficha e página ao lado
-            </Button>
-          </div>
-        )}
-      </Section>
-      {raw.object && <ObjectSection worldId={useWorld.getState().worldId ?? ''} token={raw} set={set} />}
-      {!raw.object && (
-      <>
-      <Section title="Barras" actions={<Toggle checked={raw.showBars} onChange={(on) => set({ showBars: on })}>Jogadores veem</Toggle>}>
-        {t.bars.length === 0 && <p className="text-xs text-muted-foreground">{linkedSheet ? 'A ficha não tem barras de recurso.' : 'Sem barras.'}</p>}
-        {t.bars.map((b, i) => (
-          <div key={i} className="grid gap-1">
-            <div className="flex items-center gap-1.5 text-sm">
-              <span className="min-w-0 flex-1 truncate">{b.name}</span>
-              <button type="button" aria-label={`Diminuir ${b.name} do token`} className="rounded border p-0.5 hover:bg-accent" onClick={() => setTokenBar(raw, i, b.current - 1, mutateToken)}>
-                <ChevronLeft className="size-3.5" />
-              </button>
-              <NumField aria-label={`${b.name} do token`} className="h-7 w-14 px-1 text-center" value={b.current} onChange={(n) => setTokenBar(raw, i, n, mutateToken)} />
-              <span className="text-xs text-muted-foreground">/ {b.max}</span>
-              <button type="button" aria-label={`Aumentar ${b.name} do token`} className="rounded border p-0.5 hover:bg-accent" onClick={() => setTokenBar(raw, i, b.current + 1, mutateToken)}>
-                <ChevronRight className="size-3.5" />
-              </button>
-              {!linkedSheet && (
-                <button type="button" aria-label={`Remover barra ${b.name}`} className="rounded p-0.5 text-muted-foreground hover:text-destructive" onClick={() => set({ bars: raw.bars.filter((_, j) => j !== i) })}>
-                  <X className="size-3.5" />
-                </button>
-              )}
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-muted">
-              <div className="h-full" style={{ width: `${b.max > 0 ? Math.min(100, Math.max(0, (b.current / b.max) * 100)) : 0}%`, background: b.color }} />
-            </div>
-            {!linkedSheet && (
-              <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                Máximo
-                <NumField aria-label={`Máximo de ${b.name}`} className="h-6 w-16 px-1" value={b.max} min={0} onChange={(n) => set({ bars: raw.bars.map((x, j) => (j === i ? { ...x, max: n } : x)) })} />
-              </label>
-            )}
-          </div>
-        ))}
-        {!linkedSheet && raw.bars.length < 2 && (
-          <div className="flex gap-1.5">
-            <Input aria-label="Nova barra" placeholder="Nova barra (ex.: PV)" value={newBar} onChange={(e) => setNewBar(e.target.value)} className="h-8" />
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8"
-              disabled={!newBar.trim()}
-              onClick={() => {
-                set({ bars: [...raw.bars, { name: newBar.trim(), current: 10, max: 10, color: TOKEN_COLORS[(raw.bars.length + 1) % TOKEN_COLORS.length], inverted: false }] })
-                setNewBar('')
-              }}
-            >
-              <Plus />
-            </Button>
-          </div>
-        )}
-      </Section>
-      <Section title="Condições">
-        <div className="flex flex-wrap gap-1">
-          {condOptions.map((c) => {
-            const on = t.conditions.includes(c)
-            return (
-              <button key={c} type="button" aria-pressed={on} onClick={() => toggleTokenCondition(raw, c, mutateToken)} className={cn('rounded-full border px-2 py-0.5 text-xs', on ? 'border-amber-500 bg-amber-500/15 font-semibold text-amber-500' : 'text-muted-foreground hover:bg-accent')}>
-                {c}
-              </button>
-            )
-          })}
+      <Section title={raw.object ? 'Objeto' : 'Token'}>
+        <div className="flex items-center gap-1.5">
+          {raw.entityId && raw.linkMode === 'linked' ? (
+            <p className="min-w-0 flex-1 truncate font-semibold" title={t.name}>
+              {t.name}
+            </p>
+          ) : (
+            <Input aria-label="Nome do token" value={raw.name} maxLength={80} className="h-8 min-w-0 flex-1" onChange={(e) => set({ name: e.target.value }, 'tname')} />
+          )}
+          <label title="Cor do token" className="relative size-8 shrink-0 cursor-pointer overflow-hidden rounded-md border" style={{ background: raw.color }}>
+            <input type="color" aria-label="Cor do token" value={raw.color} onChange={(e) => set({ color: e.target.value }, `tcolor:${tokenId}`)} className="absolute inset-0 cursor-pointer opacity-0" />
+          </label>
+          <Button variant={raw.hidden ? 'secondary' : 'outline'} size="icon" className="size-8 shrink-0" aria-pressed={raw.hidden} aria-label="Oculto dos jogadores" title={raw.hidden ? 'Oculto dos jogadores (H)' : 'Visível para os jogadores (H)'} onClick={() => set({ hidden: !raw.hidden })}>
+            {raw.hidden ? <EyeOff /> : <Eye />}
+          </Button>
+          <Button
+            variant="outline"
+            size="icon"
+            className="size-8 shrink-0 text-destructive"
+            aria-label="Remover token"
+            title="Remover do mapa (Delete)"
+            onClick={() => {
+              mutate((s) => removeTokens(s, new Set([tokenId])))
+              v().select(NO_SELECTION)
+            }}
+          >
+            <Trash2 />
+          </Button>
         </div>
-        {!linkedSheet && (
-          <div className="flex gap-1.5">
-            <Input aria-label="Nova condição" placeholder="Outra condição…" value={newCond} onChange={(e) => setNewCond(e.target.value)} className="h-8" onKeyDown={(e) => {
-              if (e.key === 'Enter' && newCond.trim()) {
-                set({ conditions: [...raw.conditions, newCond.trim()] })
-                setNewCond('')
-              }
-            }} />
-          </div>
-        )}
-      </Section>
-      </>
-      )}
-      <Section title="Aparência">
-        <label className="grid gap-1">
-          <span className={label}>Tamanho (células)</span>
-          <NumField aria-label="Tamanho do token" value={raw.size} min={0.25} max={12} step={0.5} onChange={(n) => set({ size: n })} />
+        <label className="flex items-center gap-2 text-xs">
+          <span className="w-8 shrink-0 font-semibold uppercase tracking-wide text-muted-foreground">Tam.</span>
+          <input type="range" aria-label="Tamanho do token (controle)" min={0.25} max={6} step={0.25} value={Math.min(6, raw.size)} onChange={(e) => set({ size: Number(e.target.value) }, `tsize:${tokenId}`)} className="min-w-0 flex-1 accent-[hsl(var(--primary))]" />
+          <NumField aria-label="Tamanho do token" className="h-7 w-12 px-1 text-center" value={raw.size} min={0.25} max={12} step={0.5} onChange={(n) => set({ size: n }, `tsize:${tokenId}`)} />
+          <span className="text-muted-foreground">c</span>
         </label>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Cores rápidas do token">
           {TOKEN_COLORS.map((c) => (
-            <button key={c} type="button" aria-label={`Cor ${c}`} onClick={() => set({ color: c })} className={cn('size-5 rounded-full border-2', raw.color === c ? 'border-foreground' : 'border-transparent')} style={{ background: c }} />
+            <button key={c} type="button" role="radio" aria-checked={raw.color === c} aria-label={`Cor ${c}`} onClick={() => set({ color: c })} className={cn('size-4 rounded-full border-2', raw.color === c ? 'border-foreground' : 'border-transparent')} style={{ background: c }} />
           ))}
         </div>
-        <Toggle checked={raw.hidden} onChange={(on) => set({ hidden: on })}>
-          Oculto dos jogadores (H)
-        </Toggle>
         <div className="flex gap-1.5">
+          {entity && (
+            <Button variant="outline" size="sm" className="h-7 flex-1 px-2 text-xs" title="Ver ficha e página ao lado" onClick={() => onOpenEntity(entity.id)}>
+              <ScrollText /> Ficha
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
-            className="flex-1"
+            className="h-7 flex-1 px-2 text-xs"
             onClick={() => {
               if (scene.initiative.entries.some((e) => e.tokenId === tokenId)) return toast.info('Já está na iniciativa.')
               mutate((s) => ({ ...s, initiative: { ...s.initiative, entries: [...s.initiative.entries, { id: uid(), name: t.name, tokenId, ...(raw.entityId ? { entityId: raw.entityId } : {}), value: 0, hidden: raw.hidden }] } }))
@@ -455,11 +410,160 @@ export function TokenPanel({ scene, tokenId, onOpenEntity }: { scene: VttScene; 
           >
             <Swords /> Para a iniciativa
           </Button>
-          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => { mutate((s) => removeTokens(s, new Set([tokenId]))); v().select(NO_SELECTION) }}>
-            <Trash2 /> Remover
-          </Button>
         </div>
+        {entity && (
+          <div role="radiogroup" aria-label="Vínculo do token" className="flex rounded-md border p-0.5 text-[11px]">
+            {(
+              [
+                ['linked', 'Ligado à ficha', 'PV da ficha; condições acompanham o personagem em todas as cenas.'],
+                ['instance', 'Cópia própria', 'PV e condições só deste token (vários goblins da mesma ficha).']
+              ] as const
+            ).map(([m, l, hint]) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                title={hint}
+                aria-checked={raw.linkMode === m}
+                onClick={() => set(m === 'instance' && raw.linkMode === 'linked' ? { linkMode: m, name: t.name, bars: t.bars, conditions: t.conditions } : { linkMode: m })}
+                className={cn('flex-1 rounded px-2 py-0.5', raw.linkMode === m ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+        )}
       </Section>
+      {raw.object && <ObjectSection worldId={useWorld.getState().worldId ?? ''} token={raw} set={set} />}
+      {!raw.object && (
+        <>
+          <Section title="Barras" actions={<Toggle checked={raw.showBars} onChange={(on) => set({ showBars: on })}>Jogadores veem</Toggle>}>
+            {t.bars.length === 0 && <p className="text-xs text-muted-foreground">{linkedSheet ? 'A ficha não tem barras de recurso.' : 'Sem barras.'}</p>}
+            {t.bars.map((b, i) => (
+              <div key={i} className="grid gap-1">
+                <div className="flex items-center gap-1.5 text-sm">
+                  <span className="min-w-0 flex-1 truncate">{b.name}</span>
+                  <button type="button" aria-label={`Diminuir ${b.name} do token`} className="rounded border p-0.5 hover:bg-accent" onClick={() => setTokenBar(raw, i, b.current - 1, mutateToken)}>
+                    <ChevronLeft className="size-3.5" />
+                  </button>
+                  <NumField aria-label={`${b.name} do token`} className="h-7 w-14 px-1 text-center" value={b.current} onChange={(n) => setTokenBar(raw, i, n, mutateToken)} />
+                  <span className="text-xs text-muted-foreground">/ {b.max}</span>
+                  <button type="button" aria-label={`Aumentar ${b.name} do token`} className="rounded border p-0.5 hover:bg-accent" onClick={() => setTokenBar(raw, i, b.current + 1, mutateToken)}>
+                    <ChevronRight className="size-3.5" />
+                  </button>
+                  {!linkedSheet && (
+                    <button type="button" aria-label={`Remover barra ${b.name}`} className="rounded p-0.5 text-muted-foreground hover:text-destructive" onClick={() => set({ bars: raw.bars.filter((_, j) => j !== i) })}>
+                      <X className="size-3.5" />
+                    </button>
+                  )}
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                  <div className="h-full" style={{ width: `${b.max > 0 ? Math.min(100, Math.max(0, (b.current / b.max) * 100)) : 0}%`, background: b.color }} />
+                </div>
+                {!linkedSheet && (
+                  <label className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                    Máximo
+                    <NumField aria-label={`Máximo de ${b.name}`} className="h-6 w-16 px-1" value={b.max} min={0} onChange={(n) => set({ bars: raw.bars.map((x, j) => (j === i ? { ...x, max: n } : x)) })} />
+                  </label>
+                )}
+              </div>
+            ))}
+            {!linkedSheet && raw.bars.length < 2 && (
+              <div className="flex gap-1.5">
+                <Input aria-label="Nova barra" placeholder="Nova barra (ex.: PV)" value={newBar} onChange={(e) => setNewBar(e.target.value)} className="h-7" />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7"
+                  disabled={!newBar.trim()}
+                  onClick={() => {
+                    set({ bars: [...raw.bars, { name: newBar.trim(), current: 10, max: 10, color: TOKEN_COLORS[(raw.bars.length + 1) % TOKEN_COLORS.length], inverted: false }] })
+                    setNewBar('')
+                  }}
+                >
+                  <Plus />
+                </Button>
+              </div>
+            )}
+          </Section>
+          <Section
+            title="Condições"
+            actions={
+              <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[11px]" title="Abre a lista de condições do perfil de Mesa (C)" onClick={() => v().setTablePanel({ open: true, tab: 'reference', filter: 'condition' })}>
+                Editar lista
+              </Button>
+            }
+          >
+            <div role="group" aria-label="Condições do token" className="flex flex-wrap gap-1">
+              {condList.map((c) => {
+                const on = t.conditions.includes(c.name)
+                return (
+                  <button key={c.id} type="button" aria-pressed={on} title={c.description || c.name} onClick={() => toggleTokenCondition(raw, c.name, mutateToken)} className={cn('rounded-md border px-1.5 py-0.5 text-xs', on ? 'border-amber-500 bg-amber-500/15 font-semibold text-amber-500' : 'text-muted-foreground hover:bg-accent')}>
+                    {c.icon && <span aria-hidden="true">{c.icon} </span>}
+                    {c.name}
+                  </button>
+                )
+              })}
+              {strays.map((c) => (
+                <button key={c} type="button" aria-pressed title={`${c} (não está no perfil "${profile.name}"): clique para tirar`} onClick={() => toggleTokenCondition(raw, c, mutateToken)} className="rounded-md border border-dashed border-amber-500 px-1.5 py-0.5 text-xs font-semibold text-amber-500">
+                  {c} <X className="inline size-3" />
+                </button>
+              ))}
+            </div>
+            <Input
+              aria-label="Nova condição"
+              placeholder="Nova condição (entra no perfil)…"
+              value={newCond}
+              maxLength={CONDITION_NAME_MAX}
+              className="h-7"
+              onChange={(e) => setNewCond(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') addCondition()
+              }}
+            />
+          </Section>
+          <Section
+            title="Alcances (células)"
+            actions={
+              shownRanges.length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 px-1.5 text-[11px]"
+                  aria-pressed={!rangesHidden}
+                  title="Mostrar ou esconder dos jogadores os alcances deste token"
+                  onClick={() => mutate((s) => ({ ...s, templates: s.templates.map((x) => (x.tokenId === tokenId && x.label ? { ...x, hidden: !rangesHidden } : x)) }))}
+                >
+                  {rangesHidden ? <EyeOff /> : <Eye />} {rangesHidden ? 'Só você vê' : 'Jogadores veem'}
+                </Button>
+              )
+            }
+          >
+            {ranges.length === 0 ? (
+              <p className="text-xs text-muted-foreground">O perfil de Mesa não tem alcances.</p>
+            ) : (
+              <div role="group" aria-label="Alcances do token" className="flex flex-wrap gap-1">
+                {ranges.map((r, i) => {
+                  const on = shownRanges.some((x) => x.label === r.name)
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      aria-pressed={on}
+                      title={`${r.name}: ${units(r.cells ?? 0)}${r.description ? ` — ${r.description}` : ''}`}
+                      onClick={() => toggleTokenRange(tokenId, r.name, r.cells ?? 1, i)}
+                      className={cn('rounded-md border px-1.5 py-0.5 text-xs', on ? 'font-semibold' : 'text-muted-foreground hover:bg-accent')}
+                      style={on ? { borderColor: RANGE_COLORS[i % RANGE_COLORS.length], color: RANGE_COLORS[i % RANGE_COLORS.length], background: `${RANGE_COLORS[i % RANGE_COLORS.length]}22` } : undefined}
+                    >
+                      {r.name} · {r.cells}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </Section>
+        </>
+      )}
       <TokenLights scene={scene} tokenId={tokenId} />
     </div>
   )
@@ -513,7 +617,7 @@ function TokenLights({ scene, tokenId }: { scene: VttScene; tokenId: string }): 
         </Button>
       }
     >
-      {mine.length === 0 && <p className="text-xs text-muted-foreground">Sem luz. Adicione uma (tocha, lanterna, visão no escuro) ou fixe aqui uma luz do mapa: ela acompanha o token.</p>}
+      {mine.length === 0 && free.length === 0 && <p className="text-[11px] text-muted-foreground">Sem luz (tocha, lanterna, visão no escuro…).</p>}
       {mine.map((l) => (
         <div key={l.id} className="grid gap-1.5 rounded-md border p-2">
           <LightFields l={l} set={(p) => setLight(l.id, p)} />

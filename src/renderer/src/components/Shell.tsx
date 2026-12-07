@@ -26,6 +26,7 @@ import { useCalendar } from '@renderer/store/calendar-store'
 import { useChronos } from '@renderer/store/chronos-store'
 import { useGenealogy } from '@renderer/store/genealogy-store'
 import { useRolls } from '@renderer/store/roll-store'
+import { useTable } from '@renderer/store/table-store'
 import { useSheets } from '@renderer/store/sheets-store'
 import { useVtt } from '@renderer/store/vtt-store'
 import '@renderer/lib/vtt-sync'
@@ -57,6 +58,7 @@ export function Shell(): JSX.Element {
       void useSheets.getState().loadIndex(currentWorldId)
       void useRolls.getState().load(currentWorldId)
       void useVtt.getState().loadIndex(currentWorldId)
+      void useTable.getState().load(currentWorldId)
     } else {
       useWorld.getState().reset()
       useFlow.getState().reset()
@@ -67,6 +69,7 @@ export function Shell(): JSX.Element {
       useSheets.getState().reset()
       useRolls.getState().reset()
       useVtt.getState().reset()
+      useTable.getState().reset()
     }
   }, [currentWorldId])
 

@@ -33,6 +33,8 @@ interface Props {
   size: { w: number; h: number }
   selectedTokens?: string[]
   currentTokenId?: string | null
+  /** Condition name → icon (from the active table profile). */
+  conditionIcons?: Record<string, string>
   draftFog?: FogOp | null
   ruler?: { points: number[]; label: string } | null
   pings?: Ping[]
@@ -217,6 +219,7 @@ const TokenView = memo(function TokenView({
   role,
   selected,
   current,
+  icons,
   onPointerDown,
   onDoubleClick
 }: {
@@ -226,6 +229,7 @@ const TokenView = memo(function TokenView({
   role: 'gm' | 'players'
   selected: boolean
   current: boolean
+  icons?: Record<string, string>
   onPointerDown?: (e: React.PointerEvent, token: VttToken) => void
   onDoubleClick?: (token: VttToken) => void
 }): JSX.Element {
@@ -290,12 +294,23 @@ const TokenView = memo(function TokenView({
         </div>
       )}
       {t.conditions.length > 0 && (
-        <div className="pointer-events-none absolute flex flex-wrap justify-end" style={{ right: -d * 0.1, bottom: -d * 0.05, maxWidth: d * 1.2, gap: d * 0.02 }}>
-          {t.conditions.slice(0, 4).map((c) => (
-            <span key={c} className="rounded bg-amber-500 px-[0.3em] font-bold leading-tight text-black" style={{ fontSize: Math.max(5, d * 0.14) }} title={c}>
-              {c.slice(0, 3)}
+        <div data-conditions className="pointer-events-none absolute flex flex-wrap justify-end" style={{ right: -d * 0.1, bottom: -d * 0.05, maxWidth: d * 1.2, gap: d * 0.02 }}>
+          {t.conditions.slice(0, t.conditions.length > 4 ? 3 : 4).map((c) =>
+            icons?.[c] ? (
+              <span key={c} data-condition={c} className="flex items-center justify-center rounded-full bg-black/80 leading-none ring-1 ring-amber-400/80" style={{ fontSize: Math.max(6, d * 0.15), width: Math.max(9, d * 0.24), height: Math.max(9, d * 0.24) }} title={c}>
+                {icons[c]}
+              </span>
+            ) : (
+              <span key={c} data-condition={c} className="rounded bg-amber-500 px-[0.3em] font-bold leading-tight text-black" style={{ fontSize: Math.max(5, d * 0.14) }} title={c}>
+                {c.slice(0, 3)}
+              </span>
+            )
+          )}
+          {t.conditions.length > 4 && (
+            <span className="rounded bg-black/80 px-[0.3em] font-bold leading-tight text-amber-300" style={{ fontSize: Math.max(5, d * 0.14) }} title={t.conditions.slice(3).join(', ')}>
+              +{t.conditions.length - 3}
             </span>
-          ))}
+          )}
         </div>
       )}
       <span
@@ -317,6 +332,7 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
     size,
     selectedTokens,
     currentTokenId,
+    conditionIcons,
     draftFog,
     ruler,
     pings,
@@ -440,7 +456,7 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
       </div>
       <div className="absolute left-0 top-0" style={world}>
         {scene.tokens.map((t) => (
-          <TokenView key={t.id} worldId={worldId} t={t} cell={cell} role={role} selected={sel.has(t.id)} current={t.id === currentTokenId} onPointerDown={onTokenPointerDown} onDoubleClick={onTokenDoubleClick} />
+          <TokenView key={t.id} worldId={worldId} t={t} cell={cell} role={role} selected={sel.has(t.id)} current={t.id === currentTokenId} icons={conditionIcons} onPointerDown={onTokenPointerDown} onDoubleClick={onTokenDoubleClick} />
         ))}
       </div>
       <canvas ref={tintRef} data-light-tint className="pointer-events-none absolute inset-0 h-full w-full" style={{ mixBlendMode: 'overlay' }} />

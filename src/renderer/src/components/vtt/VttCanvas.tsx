@@ -2,15 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { FogOp, TrailStroke, VttDrawing, VttScene, VttTemplate, VttToken, VttWall } from '@shared/types'
 import { connectedWalls, distToSegment, formatUnits, measure, snap } from '@renderer/lib/vtt-geometry'
-import { pinPlayersView, sendPing, sendRuler, sendTrails, setGmView } from '@renderer/lib/vtt-sync'
+import { pinPlayersView, sendPing, sendRuler, sendTrails, setGmView, tableForPlayers } from '@renderer/lib/vtt-sync'
 import { hitDrawing, pointInTemplate, simplifyStroke, templateHandle } from '@renderer/lib/vtt-shapes'
 import { TRAIL_LIFE } from './MarksLayer'
 import { resolveScene, tokenFromEntity } from '@renderer/lib/vtt-tokens'
 import { deleteSelection } from '@renderer/lib/vtt-selection'
 import { NO_SELECTION, selectionSize, useVtt, type VttSelection } from '@renderer/store/vtt-store'
 import { useSheets } from '@renderer/store/sheets-store'
+import { useTable } from '@renderer/store/table-store'
 import { useWorld } from '@renderer/store/world-store'
 import { TheaterStage, VttStage, type Camera, type Ping } from './VttStage'
+import { SelectionPopup } from './SelectionPopup'
 
 export const ENTITY_DRAG_TYPE = 'application/x-vertice-entity'
 const MIN_Z = 0.03
@@ -18,7 +20,7 @@ const MAX_Z = 8
 const uid = (): string => globalThis.crypto.randomUUID()
 
 /** Fields where keys type text (checkboxes, sliders and buttons do not count: shortcuts keep working on them). */
-function isTypingTarget(el: HTMLElement | null): boolean {
+export function isTypingTarget(el: HTMLElement | null): boolean {
   if (!el) return false
   if (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return true
   if (el.tagName !== 'INPUT') return false
@@ -100,11 +102,15 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
   const tokenHit = useRef<VttToken | null>(null)
   const lastClick = useRef<{ id: string; n: number; t: number; x: number; y: number } | null>(null)
   const altDown = useRef(false)
+  // the selection card hides while something is being dragged
+  const [busy, setBusy] = useState(false)
   const v = useVtt.getState
 
   // resolved scene: linked tokens show live name / avatar / bars / conditions
   const docs = useSheets((s) => s.docs)
-  const shown = useMemo(() => resolveScene(scene), [scene, entities, docs]) // eslint-disable-line react-hooks/exhaustive-deps
+  const table = useTable((s) => s.table)
+  const shown = useMemo(() => resolveScene(scene), [scene, entities, docs, table.entityConditions]) // eslint-disable-line react-hooks/exhaustive-deps
+  const conditionIcons = tableForPlayers(table).icons
 
   useEffect(() => {
     const el = boxRef.current
@@ -517,7 +523,10 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
   }
 
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
+    // pointer events always carry the real modifier state (a key-up lost to Alt+Tab would leave it stuck)
+    altDown.current = e.altKey
     const g = gesture.current
+    if (g && !busy && (g.kind === 'aim' || ((g.kind === 'move' || g.kind === 'box') && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) >= DRAG_THRESHOLD))) setBusy(true)
     const [wx, wy] = toWorld(e.clientX, e.clientY)
     // waypoint ruler: the last segment follows the mouse between clicks
     if (tool === 'ruler' && rulerPath.current && (!g || g.kind === 'ruler')) {
@@ -635,6 +644,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
   const onPointerUp = (): void => {
     const g = gesture.current
     gesture.current = null
+    if (busy) setBusy(false)
     if (!g) return
     if (g.kind === 'pan') setPanning(false)
     if (g.kind === 'aoe') {
@@ -872,11 +882,17 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
         s.setTool(t)
       }
     }
+    // leaving the window (Alt+Tab) loses the key-up: forget the modifier
+    const onBlur = (): void => {
+      altDown.current = false
+    }
     window.addEventListener('keydown', onKey)
     window.addEventListener('keyup', onKey)
+    window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('keyup', onKey)
+      window.removeEventListener('blur', onBlur)
     }
   }, [draftWall, scene.grid.size, v])
 
@@ -926,6 +942,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
   }
 
   return (
+    <>
     <VttStage
       ref={boxRef}
       viewer="gm"
@@ -944,6 +961,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
       trails={trails}
       selectionBox={box}
       currentTokenId={currentTokenId}
+      conditionIcons={conditionIcons}
       draftFog={draftFog}
       ruler={ruler ?? (calib ? { points: [calib[0], calib[1], calib[2], calib[1], calib[2], calib[3], calib[0], calib[3], calib[0], calib[1]], label: 'uma célula' } : null)}
       pings={pings}
@@ -960,6 +978,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
         gesture.current = null
         setBox(null)
         setPanning(false)
+        setBusy(false)
       }}
       // no browser auto-scroll on the middle button: it pans the map
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
@@ -975,6 +994,8 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
       onTokenPointerDown={onTokenPointerDown}
       onTokenDoubleClick={(t) => t.entityId && onOpenEntity(t.entityId)}
     />
+    <SelectionPopup scene={scene} shown={shown} cam={cam} size={size} hidden={busy} onOpenEntity={onOpenEntity} />
+    </>
   )
 }
 

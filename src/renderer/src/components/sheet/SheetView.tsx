@@ -42,7 +42,7 @@ export const BLOCK_INFO: Record<SheetBlockType, { label: string; icon: LucideIco
   resources: { label: 'Barras de recurso', icon: Gauge, hint: 'PV, mana, estresse (pode ser invertida)' },
   values: { label: 'Valores e fórmulas', icon: Sigma, hint: 'Defesa, iniciativa, qualquer número calculado' },
   actions: { label: 'Ações e ataques', icon: Swords, hint: 'Tabela com rolagens de acerto e dano' },
-  conditions: { label: 'Condições', icon: AlertTriangle, hint: 'Estados que ligam e desligam' },
+  conditions: { label: 'Condições (antigo)', icon: AlertTriangle, hint: 'Agora ficam na Mesa virtual' },
   counters: { label: 'Contadores e relógios', icon: Timer, hint: 'Contadores numéricos e relógios em segmentos' },
   inventoryList: { label: 'Inventário em lista', icon: Backpack, hint: 'Itens com quantidade, peso e carga' },
   inventoryGrid: { label: 'Inventário em grade', icon: Grid3x3, hint: 'Grade 2D: itens ocupam espaço' },
@@ -52,7 +52,8 @@ export const BLOCK_INFO: Record<SheetBlockType, { label: string; icon: LucideIco
   portrait: { label: 'Retrato', icon: ImageIcon, hint: 'Imagem do personagem ou criatura' }
 }
 
-export const BLOCK_ORDER: SheetBlockType[] = ['attributes', 'skills', 'resources', 'values', 'actions', 'conditions', 'counters', 'inventoryList', 'inventoryGrid', 'cards', 'tags', 'text', 'portrait']
+/** Blocks offered in "Adicionar bloco" (conditions now belong to the VTT table settings). */
+export const BLOCK_ORDER: SheetBlockType[] = ['attributes', 'skills', 'resources', 'values', 'actions', 'counters', 'inventoryList', 'inventoryGrid', 'cards', 'tags', 'text', 'portrait']
 
 /** "Adicionar bloco" menu (edit mode). */
 export function AddBlockMenu({ sheetId, children }: { sheetId: string; children: React.ReactNode }): JSX.Element {

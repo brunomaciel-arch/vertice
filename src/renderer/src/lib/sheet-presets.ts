@@ -52,7 +52,6 @@ export const SHEET_PRESETS: SheetPreset[] = [
         ]
       }),
       b({ type: 'resources', title: 'Recursos', items: [{ name: 'PV', current: 10, max: '10 + @{Constituição.mod}', color: '#ef476f' }] }),
-      b({ type: 'conditions', title: 'Condições', items: ['Caído', 'Agarrado', 'Envenenado', 'Atordoado', 'Cego'].map((name) => ({ name })) }),
       b({
         type: 'skills',
         title: 'Perícias',
@@ -175,7 +174,6 @@ export const SHEET_PRESETS: SheetPreset[] = [
       b({ type: 'attributes', title: 'Atributos', span: 2, modFormula: 'floor((@{valor} - 10) / 2)', rollFormula: '1d20 + @{mod}', items: items(D20_ATTRS, '10') }),
       b({ type: 'actions', title: 'Ataques', span: 2, items: [{ name: 'Mordida', attack: '1d20 + @{Bônus de ataque}', damage: '1d6 + 1', notes: '' }] }),
       b({ type: 'tags', title: 'Traços', items: [{ name: 'Visão no escuro', degree: 1 }] }),
-      b({ type: 'conditions', title: 'Condições', items: ['Caído', 'Agarrado', 'Amedrontado'].map((name) => ({ name })) }),
       b({ type: 'text', title: 'Comportamento e táticas', span: 2 })
     ]
   }

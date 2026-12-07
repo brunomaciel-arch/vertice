@@ -21,7 +21,7 @@ import {
 import { backlinks, fullText, mentionGraph } from './search-index'
 import { readCalendar, writeCalendar } from './calendar'
 import { createMap, createTree, deleteMap, deleteTree, listMaps, listTrees, readChronos, readMap, readTree, writeChronos, writeMap, writeTree } from './atlas'
-import { createScene, deleteScene, listScenes, readScene, readSoundboard, writeScene, writeSoundboard } from './vtt'
+import { createScene, deleteScene, exportTableProfile, importTableProfile, listScenes, readScene, readSoundboard, readTable, writeScene, writeSoundboard, writeTable } from './vtt'
 import { closePlayersWindow, isPlayersContents, isPlayersWindowOpen, openPlayersWindow, registerPlayersIpc } from './players'
 import { appendRolls, clearRolls, createSheet, deleteSheet, listRolls, listSheets, readSheet, writeSheet } from './sheets'
 import { UserError, friendlyError } from './fs-utils'
@@ -217,6 +217,10 @@ export function registerIpc(): void {
   handle(IPC.vttDelete, (_e, w: unknown, id: unknown) => deleteScene(str(w, 'mundo'), str(id, 'id')))
   handle(IPC.vttSoundRead, (_e, w: unknown) => readSoundboard(str(w, 'mundo')))
   handle(IPC.vttSoundWrite, (_e, w: unknown, board) => writeSoundboard(str(w, 'mundo'), board))
+  handle(IPC.vttTableRead, (_e, w: unknown) => readTable(str(w, 'mundo')))
+  handle(IPC.vttTableWrite, (_e, w: unknown, table) => writeTable(str(w, 'mundo'), table))
+  handle(IPC.vttTableExport, (e, profile) => exportTableProfile(windowOf(e), profile))
+  handle(IPC.vttTableImport, (e) => importTableProfile(windowOf(e)))
   handle(IPC.vttPickAudio, (e, w: unknown) => pickAndImportAudio(BrowserWindow.fromWebContents(e.sender), str(w, 'mundo')))
   handle(IPC.vttPlayersOpen, (e) => openPlayersWindow(e.sender))
   handle(IPC.vttPlayersClose, () => closePlayersWindow())
