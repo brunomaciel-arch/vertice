@@ -1,8 +1,16 @@
 # Segurança
 
-O Vértice é um aplicativo offline: não tem servidor, contas, telemetria nem atualização automática, e não abre
-nenhuma porta de rede. O que pode vir de fora são **arquivos**: mundos `.zip` que alguém compartilhou e imagens,
-áudios ou PDFs importados. Por isso tudo o que vem de fora é tratado como não confiável.
+O Vértice é um aplicativo offline: não tem servidor, contas nem telemetria, e não abre nenhuma porta de rede.
+A única conexão de saída é a consulta às Releases do GitHub do projeto, para avisar de versões novas (desligável).
+O que pode vir de fora são **arquivos**: mundos `.zip` que alguém compartilhou e imagens, áudios ou PDFs
+importados. Por isso tudo o que vem de fora é tratado como não confiável.
+
+**Atualizações**
+- Só a Release publicada (não rascunho, não pré-lançamento) de `brunomaciel-arch/vertice` é considerada, por HTTPS.
+- Nada é baixado ou instalado sem o usuário pedir; o instalador baixado é conferido por SHA-512 com o `latest.yml`
+  da mesma Release e, se não conferir, é descartado. Versões mais antigas nunca são instaladas por cima.
+- O instalador não é assinado digitalmente: a confiança vem da conta do GitHub do projeto. Proteja-a com
+  autenticação de dois fatores, porque quem publicar uma Release ali entrega uma atualização a todos.
 
 ## Como o app se protege
 

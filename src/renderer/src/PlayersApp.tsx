@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Logo } from '@renderer/components/Logo'
+import { SceneReconciler } from '@renderer/lib/vtt-reconcile'
 import type { PlayersMessage, PlayersTable, TrailStroke, VttScene, VttView } from '@shared/types'
 import { TheaterStage, VttStage, type Ping } from '@renderer/components/vtt/VttStage'
 import { cn } from '@renderer/lib/utils'
@@ -26,6 +27,9 @@ export default function PlayersApp(): JSX.Element {
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight })
   const [hint, setHint] = useState(true)
   const boxRef = useRef<HTMLDivElement>(null)
+  // unchanged parts of each new copy keep their identity (only what changed is redrawn)
+  const reconciler = useRef(new SceneReconciler())
+  const tableJson = useRef('')
 
   useEffect(() => {
     document.title = 'Vértice — Jogadores'
@@ -33,9 +37,15 @@ export default function PlayersApp(): JSX.Element {
     const off = window.api.vtt.onMessage((m: PlayersMessage) => {
       if (m.type === 'scene') {
         setWorldId(m.worldId)
-        setScene(m.scene)
+        setScene(reconciler.current.apply(m.scene))
         setBlackout(m.blackout)
-        if (m.table) setTable(m.table)
+        if (m.table) {
+          const json = JSON.stringify(m.table)
+          if (json !== tableJson.current) {
+            tableJson.current = json
+            setTable(m.table)
+          }
+        }
       } else if (m.type === 'camera') setView(m.view)
       else if (m.type === 'ping') {
         const id = globalThis.crypto.randomUUID()

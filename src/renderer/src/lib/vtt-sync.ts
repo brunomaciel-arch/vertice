@@ -11,9 +11,12 @@ import { useWorld } from '@renderer/store/world-store'
 
 /** What the players may see: hidden tokens and hidden initiative entries are removed here, in the GM window. */
 export function sceneForPlayers(raw: VttScene | null): VttScene | null {
-  if (!raw) return null
   // linked tokens carry the live name, avatar, bars and conditions of their Wiki page / sheet
-  const scene = resolveScene(raw)
+  return raw ? filterForPlayers(resolveScene(raw)) : null
+}
+
+/** sceneForPlayers for a scene whose tokens are already resolved. */
+function filterForPlayers(scene: VttScene): VttScene {
   const hidden = new Set(scene.tokens.filter((t) => t.hidden).map((t) => t.id))
   return {
     ...scene,
@@ -53,9 +56,11 @@ function playersScene(): VttScene | null {
   const live = s.followCamera && s.scene ? liveOf(s.scene) : s.live
   const base = s.followCamera ? s.scene : s.liveScene
   if (!live || !base || base.id !== live.sceneId) return null
-  const layout = base.theater.layouts.find((l) => l.id === live.layoutId) ?? base.theater.layouts.find((l) => l.id === base.theater.activeLayoutId) ?? base.theater.layouts[0]
-  const scene = sceneForPlayers({ ...base, mode: live.mode, theater: { layouts: [layout], activeLayoutId: layout.id } })
-  return scene && { ...scene, theater: { layouts: scene.theater.layouts.map((l) => ({ ...l, portraits: l.portraits.filter((p) => !p.hidden) })), activeLayoutId: layout.id } }
+  // resolved first (the GM canvas already resolved this very scene: cached), then cut down for the players
+  const resolved = resolveScene(base)
+  const layout = resolved.theater.layouts.find((l) => l.id === live.layoutId) ?? resolved.theater.layouts.find((l) => l.id === resolved.theater.activeLayoutId) ?? resolved.theater.layouts[0]
+  const scene = filterForPlayers({ ...resolved, mode: live.mode, theater: { layouts: [{ ...layout, portraits: layout.portraits.filter((p) => !p.hidden) }], activeLayoutId: layout.id } })
+  return scene
 }
 
 /** True when what the GM has open is what the players see (pings, rulers and trails only go there). */

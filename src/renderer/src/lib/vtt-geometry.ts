@@ -87,65 +87,62 @@ export function measure(grid: VttGrid, points: number[]): { cells: number; units
   return { cells, units }
 }
 
+// formatters are costly to create: one of each, reused
+const FMT_1 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 })
+const FMT_0 = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 })
+
 export function formatUnits(n: number, unit: string): string {
-  return `${n.toLocaleString('pt-BR', { maximumFractionDigits: n < 10 ? 1 : 0 })} ${unit}`
+  return `${(n < 10 ? FMT_1 : FMT_0).format(n)} ${unit}`
 }
 
 /* ------------------------------- visibility ------------------------------- */
 
 type Seg = [number, number, number, number]
 
-function raySegment(ox: number, oy: number, dx: number, dy: number, s: Seg): number | null {
-  const sx = s[2] - s[0]
-  const sy = s[3] - s[1]
-  const den = dx * sy - dy * sx
-  if (Math.abs(den) < 1e-9) return null
-  const t = ((s[0] - ox) * sy - (s[1] - oy) * sx) / den
-  const u = ((s[0] - ox) * dy - (s[1] - oy) * dx) / den
-  if (t < 0 || u < -1e-9 || u > 1 + 1e-9) return null
-  return t
-}
-
 /**
  * Polygon visible from (ox, oy) within a square of half-size `radius`, blocked by walls (and closed doors).
  * Classic ray casting at every segment endpoint (± a tiny angle). Points are flattened [x0, y0, x1, y1…].
  */
 export function visibilityPolygon(ox: number, oy: number, radius: number, walls: VttWall[]): number[] {
-  const box: Seg[] = [
-    [ox - radius, oy - radius, ox + radius, oy - radius],
-    [ox + radius, oy - radius, ox + radius, oy + radius],
-    [ox + radius, oy + radius, ox - radius, oy + radius],
-    [ox - radius, oy + radius, ox - radius, oy - radius]
-  ]
-  const segs: Seg[] = [...box]
+  // segments as flat numbers: x1, y1, dx, dy (the light's square first, then the walls that touch it)
+  const segs: number[] = [ox - radius, oy - radius, 2 * radius, 0, ox + radius, oy - radius, 0, 2 * radius, ox + radius, oy + radius, -2 * radius, 0, ox - radius, oy + radius, 0, -2 * radius]
   for (const w of walls) {
     if (w.door && w.open) continue
     const [x1, y1, x2, y2] = w.c
     // only walls that touch the light's square matter
     if (Math.max(x1, x2) < ox - radius || Math.min(x1, x2) > ox + radius || Math.max(y1, y2) < oy - radius || Math.min(y1, y2) > oy + radius) continue
-    segs.push(w.c)
+    segs.push(x1, y1, x2 - x1, y2 - y1)
   }
-  if (segs.length === 4) return [ox - radius, oy - radius, ox + radius, oy - radius, ox + radius, oy + radius, ox - radius, oy + radius]
-  const angles: number[] = []
-  for (const s of segs) {
-    for (const [x, y] of [
-      [s[0], s[1]],
-      [s[2], s[3]]
-    ]) {
-      const a = Math.atan2(y - oy, x - ox)
-      angles.push(a - 1e-4, a, a + 1e-4)
-    }
-  }
+  const n = segs.length / 4
+  if (n === 4) return [ox - radius, oy - radius, ox + radius, oy - radius, ox + radius, oy + radius, ox - radius, oy + radius]
   const hits: Array<[number, number, number]> = []
-  for (const a of angles) {
-    const dx = Math.cos(a)
-    const dy = Math.sin(a)
-    let best = Infinity
-    for (const s of segs) {
-      const t = raySegment(ox, oy, dx, dy, s)
-      if (t !== null && t < best) best = t
+  // a ray at every segment endpoint, and a hair to each side of it
+  for (let k = 0; k < n; k++) {
+    const b = k * 4
+    for (let e = 0; e < 2; e++) {
+      const a0 = Math.atan2(segs[b + 1] + e * segs[b + 3] - oy, segs[b] + e * segs[b + 2] - ox)
+      for (let d = -1; d <= 1; d++) {
+        const a = a0 + d * 1e-4
+        const dx = Math.cos(a)
+        const dy = Math.sin(a)
+        let best = Infinity
+        for (let q = 0; q < n; q++) {
+          const c = q * 4
+          const sx = segs[c + 2]
+          const sy = segs[c + 3]
+          const den = dx * sy - dy * sx
+          if (Math.abs(den) < 1e-9) continue
+          const px = segs[c] - ox
+          const py = segs[c + 1] - oy
+          const t = (px * sy - py * sx) / den
+          if (t < 0 || t >= best) continue
+          const u = (px * dy - py * dx) / den
+          if (u < -1e-9 || u > 1 + 1e-9) continue
+          best = t
+        }
+        if (best < Infinity) hits.push([a, ox + dx * best, oy + dy * best])
+      }
     }
-    if (best < Infinity) hits.push([a, ox + dx * best, oy + dy * best])
   }
   hits.sort((p, q) => p[0] - q[0])
   const out: number[] = []

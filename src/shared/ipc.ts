@@ -28,6 +28,7 @@ import type {
   Soundboard,
   TableProfile,
   TableSettings,
+  UpdateState,
   VttScene,
   VttSceneMeta,
   ImportAssetsResult,
@@ -53,6 +54,12 @@ export const IPC = {
   appGetSettings: 'app:get-settings',
   appSetTheme: 'app:set-theme',
   appGetVersion: 'app:get-version',
+  updatesState: 'updates:state',
+  updatesCheck: 'updates:check',
+  updatesDownload: 'updates:download',
+  updatesInstall: 'updates:install',
+  updatesSetAuto: 'updates:set-auto',
+  updatesEvent: 'updates:event',
   vaultCurrent: 'vault:current',
   vaultCreate: 'vault:create',
   vaultOpen: 'vault:open',
@@ -156,6 +163,16 @@ export const IPC = {
 
 /** The typed surface exposed to the renderer as window.api */
 export interface Api {
+  updates: {
+    state(): Promise<UpdateState>
+    /** Asks GitHub for the latest published release. */
+    check(): Promise<UpdateState>
+    download(): Promise<void>
+    /** Quits, installs and reopens (flush pending saves first). */
+    install(): Promise<void>
+    setAuto(on: boolean): Promise<UpdateState>
+    onState(handler: (state: UpdateState) => void): () => void
+  }
   app: {
     getSettings(): Promise<AppSettings>
     setTheme(theme: ThemeName): Promise<void>

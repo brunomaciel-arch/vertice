@@ -9,6 +9,18 @@ async function call<T>(channel: string, ...args: unknown[]): Promise<T> {
 }
 
 const api: Api = {
+  updates: {
+    state: () => call(IPC.updatesState),
+    check: () => call(IPC.updatesCheck),
+    download: () => call(IPC.updatesDownload),
+    install: () => call(IPC.updatesInstall),
+    setAuto: (on) => call(IPC.updatesSetAuto, on),
+    onState: (handler) => {
+      const fn = (_e: unknown, state: Parameters<typeof handler>[0]): void => handler(state)
+      ipcRenderer.on(IPC.updatesEvent, fn)
+      return () => ipcRenderer.removeListener(IPC.updatesEvent, fn)
+    }
+  },
   app: {
     getSettings: () => call(IPC.appGetSettings),
     setTheme: (theme) => call(IPC.appSetTheme, theme),

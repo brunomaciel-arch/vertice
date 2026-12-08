@@ -23,34 +23,56 @@ export const MarksLayer = memo(function MarksLayer({
   draftTemplate?: VttTemplate | null
   draftDrawing?: VttDrawing | null
 }): JSX.Element | null {
-  const templates = draftTemplate ? [...scene.templates, draftTemplate] : scene.templates
-  const drawings = draftDrawing ? [...scene.drawings, draftDrawing] : scene.drawings
-  if (templates.length === 0 && drawings.length === 0) return null
-  const selT = new Set(selectedTemplates ?? [])
-  const selD = new Set(selectedDrawings ?? [])
+  if (scene.templates.length === 0 && scene.drawings.length === 0 && !draftTemplate && !draftDrawing) return null
   return (
     <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width={1} height={1} aria-hidden="true">
-      {templates.map((t) => {
+      <TemplatesLayer templates={scene.templates} tokens={tokens} cell={cell} selected={selectedTemplates} draft={draftTemplate} />
+      <DrawingsLayer drawings={scene.drawings} gm={gm} selected={selectedDrawings} draft={draftDrawing} />
+    </svg>
+  )
+})
+
+// split so that moving a token (a new token map) does not redraw the strokes, and a stroke being drawn does not
+// redraw the areas
+
+const TemplatesLayer = memo(function TemplatesLayer({ templates, tokens, cell, selected, draft }: { templates: VttTemplate[]; tokens: Map<string, VttToken>; cell: number; selected?: string[]; draft?: VttTemplate | null }): JSX.Element {
+  const sel = new Set(selected ?? [])
+  const list = draft ? [...templates, draft] : templates
+  return (
+    <g>
+      {list.map((t) => {
         const d = templatePath(t, cell, tokens)
         if (!d) return null
-        const on = selT.has(t.id)
+        const on = sel.has(t.id)
         return (
           <g key={t.id} data-template={t.id} data-kind={t.kind} data-selected={on || undefined} opacity={t.hidden ? 0.55 : 1}>
             <path d={d} fill={t.color} fillOpacity={0.22} stroke={on ? '#ffffff' : t.color} strokeWidth={on ? 3 : 2} strokeDasharray={t.hidden ? '8 6' : undefined} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
           </g>
         )
       })}
-      {drawings.map((d) => {
-        const on = selD.has(d.id)
-        const pts = d.points.join(' ')
-        return (
-          <g key={d.id} data-drawing={d.id} data-selected={on || undefined} opacity={d.hidden ? (gm ? 0.45 : 0) : 1}>
-            {on && <polyline points={pts} fill="none" stroke="#ffffff" strokeWidth={d.width + 6} strokeLinecap="round" strokeLinejoin="round" strokeOpacity={0.85} />}
-            <polyline points={pts} fill="none" stroke={d.color} strokeWidth={d.width} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={d.hidden ? `${d.width * 2} ${d.width * 1.5}` : undefined} />
-          </g>
-        )
-      })}
-    </svg>
+    </g>
+  )
+})
+
+const DrawingsLayer = memo(function DrawingsLayer({ drawings, gm, selected, draft }: { drawings: VttDrawing[]; gm: boolean; selected?: string[]; draft?: VttDrawing | null }): JSX.Element {
+  const sel = new Set(selected ?? [])
+  return (
+    <g>
+      {drawings.map((d) => (
+        <DrawingPath key={d.id} d={d} gm={gm} on={sel.has(d.id)} />
+      ))}
+      {draft && <DrawingPath d={draft} gm={gm} on={false} />}
+    </g>
+  )
+})
+
+const DrawingPath = memo(function DrawingPath({ d, gm, on }: { d: VttDrawing; gm: boolean; on: boolean }): JSX.Element {
+  const pts = d.points.join(' ')
+  return (
+    <g data-drawing={d.id} data-selected={on || undefined} opacity={d.hidden ? (gm ? 0.45 : 0) : 1}>
+      {on && <polyline points={pts} fill="none" stroke="#ffffff" strokeWidth={d.width + 6} strokeLinecap="round" strokeLinejoin="round" strokeOpacity={0.85} />}
+      <polyline points={pts} fill="none" stroke={d.color} strokeWidth={d.width} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={d.hidden ? `${d.width * 2} ${d.width * 1.5}` : undefined} />
+    </g>
   )
 })
 
@@ -76,13 +98,15 @@ export function TemplateLabels({
   return (
     <g>
       {list.map((t) => {
+        const isSel = sel.has(t.id) || t === draftTemplate
+        // only selected areas, the one being drawn and named ranges have something on screen
+        if (!isSel && !t.label) return null
         const o = templateOrigin(t, tokens)
         const h = templateHandle(t, cell, tokens)
         if (!o || !h) return null
         const [hx, hy] = toScreen(h[0], h[1])
         const [ox, oy] = toScreen(o[0], o[1])
-        const label = (t.label ? `${t.label} · ` : '') + (t.kind === 'line' ? `${units(t.size)} × ${units(t.width)}` : units(t.size))
-        const isSel = sel.has(t.id) || t === draftTemplate
+        const label = isSel ? (t.label ? `${t.label} · ` : '') + (t.kind === 'line' ? `${units(t.size)} × ${units(t.width)}` : units(t.size)) : ''
         // label beside the tip (cone, line) or at the center (circles)
         const [lx, ly] = t.kind === 'burst' || t.kind === 'emanation' ? [ox, oy] : [hx, hy]
         return (

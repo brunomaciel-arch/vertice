@@ -8,6 +8,7 @@ import { registerIpc } from './ipc'
 import { onGmClosed } from './players'
 import { getSettings, migrateLegacySettings } from './settings'
 import { restoreLastVault } from './vault'
+import { initUpdater } from './updater'
 import { installSecurityPolicies } from './security'
 
 // every renderer runs in Chromium's sandbox (also enforced per window below); an explicit --no-sandbox
@@ -117,6 +118,7 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc()
     await restoreLastVault()
     await createWindow()
+    await initUpdater()
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) void createWindow()

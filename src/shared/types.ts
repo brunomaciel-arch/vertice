@@ -6,6 +6,22 @@ export interface AppSettings {
   theme: ThemeName
   lastVaultPath: string | null
   recentVaults: string[]
+  /** Look for a new version on GitHub a few seconds after opening (never downloads by itself). */
+  autoUpdateCheck: boolean
+}
+
+/** Self-update from the GitHub Releases of the project. */
+export interface UpdateState {
+  status: 'idle' | 'disabled' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error'
+  current: string
+  auto: boolean
+  version?: string
+  notes?: string
+  percent?: number
+  bytesPerSecond?: number
+  checkedAt?: string
+  /** Why it failed, or why updates are off here (dev build, Linux without AppImage). */
+  error?: string
 }
 
 export interface VaultConfig {

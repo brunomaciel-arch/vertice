@@ -18,8 +18,13 @@ nsis:
   shortcutName: Vértice
   uninstallDisplayName: Vértice
   createDesktopShortcut: true
-# no auto-update feed (offline app)
-publish: null
+# Self-update feed: the published (non-draft) GitHub Releases of the project. The build writes latest.yml next to the
+# installer and app-update.yml inside the app; the workflow attaches latest.yml and the .blockmap to the Release.
+publish:
+  provider: github
+  owner: brunomaciel-arch
+  repo: vertice
+  releaseType: release
 # Electron fuses: the shipped executable cannot be turned into a plain Node.js runtime or debugged from outside,
 # and only loads the app from its own app.asar
 electronFuses:

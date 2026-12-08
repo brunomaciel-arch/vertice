@@ -21,6 +21,7 @@ import {
 import { backlinks, fullText, mentionGraph } from './search-index'
 import { readCalendar, writeCalendar } from './calendar'
 import { createMap, createTree, deleteMap, deleteTree, listMaps, listTrees, readChronos, readMap, readTree, writeChronos, writeMap, writeTree } from './atlas'
+import { checkForUpdates, downloadUpdate, installUpdate, setAutoCheck, updateState } from './updater'
 import { createScene, deleteScene, exportTableProfile, importTableProfile, listScenes, readScene, readSoundboard, readTable, writeScene, writeSoundboard, writeTable } from './vtt'
 import { closePlayersWindow, isPlayersContents, isPlayersWindowOpen, openPlayersWindow, registerPlayersIpc } from './players'
 import { appendRolls, clearRolls, createSheet, deleteSheet, listRolls, listSheets, readSheet, writeSheet } from './sheets'
@@ -72,6 +73,11 @@ export function registerIpc(): void {
   handle(IPC.appGetSettings, () => getSettings())
   handle(IPC.appSetTheme, (_e, theme: ThemeName) => setTheme(theme === 'light' ? 'light' : 'dark'))
   handle(IPC.appGetVersion, () => app.getVersion())
+  handle(IPC.updatesState, () => updateState())
+  handle(IPC.updatesCheck, () => checkForUpdates())
+  handle(IPC.updatesDownload, () => downloadUpdate())
+  handle(IPC.updatesInstall, () => installUpdate())
+  handle(IPC.updatesSetAuto, (_e, on: unknown) => setAutoCheck(on === true))
 
   handle(IPC.vaultCurrent, () => getVaultInfo())
   handle(IPC.vaultRecent, () => listRecent())

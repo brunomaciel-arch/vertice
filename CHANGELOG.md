@@ -3,6 +3,26 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões seguem
 [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.5.0] — 2026-12-08
+
+### Atualizações automáticas
+- O Vértice instalado procura a última Release publicada no GitHub ao abrir (opcional) e em "Configurações →
+  Atualizações": mostra as novidades, baixa com barra de progresso, confere o SHA-512 e instala reiniciando
+  (ou ao fechar). Nada é baixado ou instalado sem o usuário pedir.
+- O build passa a gerar `latest.yml` e o `.blockmap`, e o GitHub Actions os anexa à Release junto com o instalador.
+
+### Desempenho da Mesa virtual
+- Escuridão, luz colorida e névoa são pintadas uma vez no espaço do mapa e só acompanham a câmera: arrastar e dar
+  zoom não redesenham mais nada (≈ 15× menos processamento no mestre e até 60× na janela dos jogadores).
+- Cada luz guarda sua área iluminada: mover um token sem luz não recalcula nenhuma; mover uma porta ou parede só
+  recalcula as luzes ao alcance dela; uma tocha carregada repinta só o quadrado em volta dela.
+- O pincel de névoa pinta apenas o trecho novo; os jogadores recebem a área nova por cima, sem repintar as outras.
+- A janela dos jogadores reaproveita tudo o que não mudou a cada atualização (tokens, paredes, luzes, marcações,
+  desenhos e áreas de névoa um a um).
+- Paredes, portas, luzes, marcações e desenhos não são mais redesenhados quando a câmera se move ou um token é
+  arrastado; o cálculo de visibilidade foi reescrito (resultado idêntico, conferido em 300 casos).
+- Fora do mapa, a escuridão e a névoa usam uma moldura leve em vez de um contorno gigante.
+
 ## [1.4.0] — 2026-12-08
 
 ### Mesa virtual — Teatro da Mente

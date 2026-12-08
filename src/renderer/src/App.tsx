@@ -5,6 +5,7 @@ import { saveQueue } from '@renderer/lib/save-queue'
 import { CommandPalette } from '@renderer/components/CommandPalette'
 import { ConfirmDialog, PromptDialog } from '@renderer/components/ConfirmDialog'
 import { SettingsDialog } from '@renderer/components/SettingsDialog'
+import { UpdateNotifier } from '@renderer/components/Updates'
 import { Shell } from '@renderer/components/Shell'
 import { WorldFormDialog } from '@renderer/components/WorldFormDialog'
 import { Welcome } from '@renderer/views/Welcome'
@@ -66,6 +67,7 @@ export default function App(): JSX.Element {
           <ConfirmDialog />
           <PromptDialog />
           <SettingsDialog />
+          <UpdateNotifier />
           <CommandPalette />
         </>
       ) : (

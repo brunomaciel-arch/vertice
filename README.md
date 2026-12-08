@@ -40,7 +40,8 @@ Dica: criar o Vault dentro do OneDrive, Google Drive ou Dropbox sincroniza seus 
 ## Seus dados
 
 - Tudo fica no **Vault** que você escolheu: arquivos JSON e Markdown legíveis, imagens e áudios em `assets/`.
-  Nada é enviado para a internet; o app não tem telemetria, contas nem atualização automática.
+  Nada dos seus mundos é enviado para a internet; o app não tem telemetria nem contas. A única conexão é a
+  consulta opcional às Releases do GitHub para avisar de uma versão nova (desligável em Configurações).
 - Cada gravação é atômica (arquivo temporário + renomear), então uma queda de energia não corrompe um mundo.
 - As preferências do app (tema, Vaults recentes) ficam em `%APPDATA%\Vértice`, nunca dentro do Vault.
 - Desinstalar o Vértice não apaga nenhum mundo.
@@ -58,7 +59,7 @@ executáveis, e a interface roda isolada do sistema. Detalhes e como relatar uma
 Pré-requisito: [Node.js](https://nodejs.org) 22.12 ou mais novo (LTS). Confira com `node -v`.
 
 ```powershell
-git clone https://github.com/brunomaciel-arch/vertice vertice
+git clone <url-deste-repositório> vertice
 cd vertice
 npm install
 npm run dev
@@ -100,7 +101,8 @@ instalador não leva `node_modules`.
 
 ## Licença
 
-Enquanto não houver um arquivo `LICENSE`, todos os direitos ficam reservados ao autor.
+Defina aqui a licença do projeto (veja [choosealicense.com](https://choosealicense.com)). Enquanto não houver um
+arquivo `LICENSE`, todos os direitos ficam reservados ao autor.
 
 ---
 

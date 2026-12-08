@@ -53,6 +53,11 @@ export function resolveToken(t: VttToken, entities: Map<string, Entity>): VttTok
 }
 
 let cache: { scene: VttScene; entities: unknown; docs: unknown; conds: unknown; out: VttScene } | null = null
+/**
+ * Resolved copy of each stored token, reused while the token and what it reads (pages, sheets, table conditions)
+ * are unchanged: dragging one token then re-renders that token only, and sheets are not re-evaluated.
+ */
+const tokenCache = new WeakMap<VttToken, { entities: unknown; docs: unknown; conds: unknown; out: VttToken }>()
 
 export function resolveScene(scene: VttScene): VttScene {
   const entities = useWorld.getState().entities
@@ -62,7 +67,14 @@ export function resolveScene(scene: VttScene): VttScene {
   const map = new Map(entities.map((e) => [e.id, e]))
   const out: VttScene = {
     ...scene,
-    tokens: scene.tokens.map((t) => resolveToken(t, map)),
+    tokens: scene.tokens.map((t) => {
+      if (!t.entityId) return t
+      const hit = tokenCache.get(t)
+      if (hit && hit.entities === entities && hit.docs === docs && hit.conds === conds) return hit.out
+      const out = resolveToken(t, map)
+      tokenCache.set(t, { entities, docs, conds, out })
+      return out
+    }),
     theater: {
       ...scene.theater,
       layouts: scene.theater.layouts.map((l) => ({

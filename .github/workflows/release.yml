@@ -1,4 +1,5 @@
 # Builds the Windows installer when a version tag (v1.0.0, v1.1.0…) is pushed and attaches it to a draft Release.
+# Publishing the draft is what makes installed copies offer the update.
 name: Release
 
 on:
@@ -26,7 +27,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          files: dist/Vertice-Setup-*.exe
+          # latest.yml + blockmap let installed copies find and verify this version (Configurações → Atualizações)
+          files: |
+            dist/Vertice-Setup-*.exe
+            dist/Vertice-Setup-*.exe.blockmap
+            dist/latest.yml
       - name: Keep the installer as a workflow artifact (manual runs)
         uses: actions/upload-artifact@v4
         with:

@@ -237,6 +237,17 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
   numéricos só aceitam números (e o sinal de menos quando o valor pode ser negativo)
 - Em desenvolvimento (`npm run dev`), `F12` ou `Ctrl+Shift+I` abrem as DevTools.
 
+## Atualizações
+
+- O Vértice **instalado** procura uma versão nova no GitHub alguns segundos depois de abrir (dá para desligar em
+  Configurações → Atualizações). Ele só avisa: nada é baixado nem instalado sem você pedir.
+- Em **Configurações → Atualizações**: versão instalada, novidades da versão nova, "Baixar e preparar" (com barra
+  de progresso) e "Reiniciar e atualizar". Se preferir, feche o Vértice quando quiser: a atualização baixada entra
+  ao fechar. O instalador substitui os arquivos do programa e acrescenta os novos; seus Vaults não são tocados.
+- Só contam as Releases **publicadas** (rascunhos e pré-lançamentos são ignorados). O arquivo baixado é conferido
+  (SHA-512) com o `latest.yml` publicado junto; se não conferir, nada é instalado.
+- `npm run dev` não se atualiza (o código-fonte segue pelo git). No Linux, só a versão AppImage se atualiza.
+
 ## Backup
 
 - **Exportar**: em "Backup e armazenamento" (ou `Ctrl+K` → "Exportar"), gera um `.zip` com o mundo inteiro (sem arquivos

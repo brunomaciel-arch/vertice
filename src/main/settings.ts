@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { AppSettings, ThemeName } from '@shared/types'
 import { readJson, writeJsonAtomic } from './fs-utils'
 
-const DEFAULTS: AppSettings = { theme: 'dark', lastVaultPath: null, recentVaults: [] }
+const DEFAULTS: AppSettings = { theme: 'dark', lastVaultPath: null, recentVaults: [], autoUpdateCheck: true }
 let cache: AppSettings | null = null
 
 const settingsFile = (): string => path.join(app.getPath('userData'), 'settings.json')
@@ -34,7 +34,8 @@ export async function getSettings(): Promise<AppSettings> {
       lastVaultPath: typeof raw.lastVaultPath === 'string' ? raw.lastVaultPath : null,
       recentVaults: Array.isArray(raw.recentVaults)
         ? raw.recentVaults.filter((p): p is string => typeof p === 'string').slice(0, 8)
-        : []
+        : [],
+      autoUpdateCheck: raw.autoUpdateCheck !== false
     }
   } catch {
     cache = { ...DEFAULTS }
@@ -55,6 +56,10 @@ export async function rememberVault(vaultPath: string): Promise<void> {
   const current = await getSettings()
   const recent = [vaultPath, ...current.recentVaults.filter((p) => p !== vaultPath)].slice(0, 8)
   await save({ ...current, lastVaultPath: vaultPath, recentVaults: recent })
+}
+
+export async function setAutoUpdateCheck(on: boolean): Promise<void> {
+  await save({ ...(await getSettings()), autoUpdateCheck: on === true })
 }
 
 export async function forgetLastVault(): Promise<void> {

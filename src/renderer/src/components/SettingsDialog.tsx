@@ -11,6 +11,7 @@ import {
 import { useApp } from '@renderer/store/app-store'
 import { cn } from '@renderer/lib/utils'
 import { toast } from 'sonner'
+import { UpdatesSection } from '@renderer/components/Updates'
 
 export function SettingsDialog(): JSX.Element {
   const open = useApp((s) => s.settingsOpen)
@@ -27,10 +28,10 @@ export function SettingsDialog(): JSX.Element {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Configurações</DialogTitle>
-          <DialogDescription>Aparência e local dos seus dados.</DialogDescription>
+          <DialogDescription>Aparência, local dos seus dados e atualizações.</DialogDescription>
         </DialogHeader>
 
         <section className="grid gap-2">
@@ -77,6 +78,8 @@ export function SettingsDialog(): JSX.Element {
             </Button>
           </div>
         </section>
+
+        <UpdatesSection />
 
         <p className="text-xs text-muted-foreground">Vértice {version && `v${version}`}</p>
       </DialogContent>

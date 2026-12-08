@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import type { VttScene, VttToken } from '@shared/types'
 import { templateOrigin, templateReach } from '@renderer/lib/vtt-shapes'
@@ -134,22 +134,7 @@ export function SelectionPopup({ scene, shown, cam, size, hidden, onOpenEntity }
   const box = selectionBounds(shown, selection)
   if (!box) return null
   const { left, top } = popupPlacement(box, cam, size, height, tableOpen ? 352 : 0)
-  const body =
-    selection.fog.length > 0 && n === selection.fog.length ? (
-      <FogPanel scene={scene} ids={selection.fog} />
-    ) : n > 1 ? (
-      <SelectionPanel scene={scene} selection={selection} />
-    ) : selection.tokens.length === 1 ? (
-      <TokenPanel scene={scene} tokenId={selection.tokens[0]} onOpenEntity={onOpenEntity} />
-    ) : selection.lights.length === 1 ? (
-      <LightPanel scene={scene} lightId={selection.lights[0]} />
-    ) : selection.walls.length === 1 ? (
-      <WallPanel scene={scene} wallId={selection.walls[0]} />
-    ) : selection.templates.length === 1 ? (
-      <TemplatePanel scene={scene} templateId={selection.templates[0]} />
-    ) : (
-      <DrawingPanel scene={scene} drawingId={selection.drawings[0]} />
-    )
+  const body = <PopupBody scene={scene} selection={selection} onOpenEntity={onOpenEntity} />
 
   return (
     <div
@@ -171,3 +156,23 @@ export function SelectionPopup({ scene, shown, cam, size, hidden, onOpenEntity }
     </div>
   )
 }
+
+/** The panel inside the card: memoized, so following the camera (panning) only moves the card. */
+const PopupBody = memo(function PopupBody({ scene, selection, onOpenEntity }: { scene: VttScene; selection: VttSelection; onOpenEntity: (id: string) => void }): JSX.Element {
+  const n = selectionSize(selection)
+  return selection.fog.length > 0 && n === selection.fog.length ? (
+    <FogPanel scene={scene} ids={selection.fog} />
+  ) : n > 1 ? (
+    <SelectionPanel scene={scene} selection={selection} />
+  ) : selection.tokens.length === 1 ? (
+    <TokenPanel scene={scene} tokenId={selection.tokens[0]} onOpenEntity={onOpenEntity} />
+  ) : selection.lights.length === 1 ? (
+    <LightPanel scene={scene} lightId={selection.lights[0]} />
+  ) : selection.walls.length === 1 ? (
+    <WallPanel scene={scene} wallId={selection.walls[0]} />
+  ) : selection.templates.length === 1 ? (
+    <TemplatePanel scene={scene} templateId={selection.templates[0]} />
+  ) : (
+    <DrawingPanel scene={scene} drawingId={selection.drawings[0]} />
+  )
+})

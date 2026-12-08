@@ -752,9 +752,15 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
   }
 
   /** Tokens only report themselves; the stage handler (which runs next) decides what the press means. */
-  const onTokenPointerDown = (_e: React.PointerEvent, token: VttToken): void => {
+  // stable: memoized tokens do not re-render when the canvas does
+  const onTokenPointerDown = useCallback((_e: React.PointerEvent, token: VttToken): void => {
     tokenHit.current = token
-  }
+  }, [])
+  const openEntityRef = useRef(onOpenEntity)
+  openEntityRef.current = onOpenEntity
+  const onTokenDoubleClick = useCallback((t: VttToken): void => {
+    if (t.entityId) openEntityRef.current(t.entityId)
+  }, [])
 
   /** Double click: a door opens/closes; a token opens its Wiki page (TokenView); the wall tool finishes the chain. */
   const onDoubleClick = (e: React.MouseEvent): void => {
@@ -994,7 +1000,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
       onDragOver={(e) => e.dataTransfer.types.includes(ENTITY_DRAG_TYPE) && e.preventDefault()}
       onDrop={onDrop}
       onTokenPointerDown={onTokenPointerDown}
-      onTokenDoubleClick={(t) => t.entityId && onOpenEntity(t.entityId)}
+      onTokenDoubleClick={onTokenDoubleClick}
     />
     <SelectionPopup scene={scene} shown={shown} cam={cam} size={size} hidden={busy} onOpenEntity={onOpenEntity} />
     </>

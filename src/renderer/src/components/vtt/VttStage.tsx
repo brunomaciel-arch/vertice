@@ -63,16 +63,50 @@ interface Props {
 
 const FOG_COLOR = '#05070c'
 
+/** Screen area outside the map (a frame with the map as its hole), for darkness and fog beyond the edges. */
+function Outside({ cam, size, map, fill, opacity }: { cam: Camera; size: { w: number; h: number }; map: [number, number]; fill: string; opacity: number }): JSX.Element {
+  const x0 = cam.x
+  const y0 = cam.y
+  const x1 = cam.x + map[0] * cam.z
+  const y1 = cam.y + map[1] * cam.z
+  const d = `M0 0H${size.w}V${size.h}H0Z M${x0} ${y0}V${y1}H${x1}V${y0}Z`
+  return (
+    <svg className="pointer-events-none absolute inset-0 h-full w-full" style={{ opacity }} aria-hidden="true">
+      <path d={d} fill={fill} fillRule="evenodd" />
+    </svg>
+  )
+}
+
+/** Map-space canvases: at most the map's own size, 4096 px on a side and ~8 megapixels. */
+function worldScale(w: number, h: number): number {
+  return Math.min(1, 4096 / Math.max(w, h), Math.sqrt(8_000_000 / (w * h)))
+}
+
+/** Sizes a canvas (only when needed: resizing clears it) and returns its context. */
+function fit(c: HTMLCanvasElement, w: number, h: number): CanvasRenderingContext2D | null {
+  if (c.width !== w || c.height !== h) {
+    c.width = w
+    c.height = h
+  }
+  return c.getContext('2d')
+}
+
 function drawFog(ctx: CanvasRenderingContext2D, ops: FogOp[], extra: FogOp | null | undefined, cam: Camera, w: number, h: number): void {
   ctx.setTransform(1, 0, 0, 1, 0, 0)
   ctx.globalCompositeOperation = 'source-over'
   ctx.clearRect(0, 0, w, h)
   ctx.fillStyle = FOG_COLOR
   ctx.fillRect(0, 0, w, h)
+  paintFogOps(ctx, extra ? [...ops, extra] : ops, cam)
+}
+
+/** Applies reveal / hide areas on top of what the canvas already has. */
+function paintFogOps(ctx: CanvasRenderingContext2D, ops: FogOp[], cam: Camera): void {
   ctx.setTransform(cam.z, 0, 0, cam.z, cam.x, cam.y)
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
-  for (const op of extra ? [...ops, extra] : ops) {
+  for (const op of ops) {
+    if (op.points.length < 2) continue
     ctx.globalCompositeOperation = op.op === 'reveal' ? 'destination-out' : 'source-over'
     ctx.fillStyle = FOG_COLOR
     ctx.strokeStyle = FOG_COLOR
@@ -92,8 +126,19 @@ function drawFog(ctx: CanvasRenderingContext2D, ops: FogOp[], extra: FogOp | nul
   ctx.setTransform(1, 0, 0, 1, 0, 0)
 }
 
-function drawDarkness(ctx: CanvasRenderingContext2D, darkness: number, lights: LitArea[], cam: Camera, w: number, h: number): void {
+/** Limits a repaint to a rectangle (canvas pixels: x0, y0, x1, y1); returns whether a light reaches into it. */
+function beginClip(ctx: CanvasRenderingContext2D, clip: number[] | null | undefined): (l: LitArea, cam: Camera) => boolean {
+  ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
+  if (!clip) return () => true
+  ctx.beginPath()
+  ctx.rect(clip[0], clip[1], clip[2] - clip[0], clip[3] - clip[1])
+  ctx.clip()
+  return (l, cam) => (l.x + l.r) * cam.z + cam.x >= clip[0] && (l.x - l.r) * cam.z + cam.x <= clip[2] && (l.y + l.r) * cam.z + cam.y >= clip[1] && (l.y - l.r) * cam.z + cam.y <= clip[3]
+}
+
+function drawDarkness(ctx: CanvasRenderingContext2D, darkness: number, lights: LitArea[], cam: Camera, w: number, h: number, clip?: number[] | null): void {
+  const touches = beginClip(ctx, clip)
   ctx.globalCompositeOperation = 'source-over'
   ctx.clearRect(0, 0, w, h)
   ctx.fillStyle = `rgba(0,0,0,${darkness})`
@@ -101,7 +146,7 @@ function drawDarkness(ctx: CanvasRenderingContext2D, darkness: number, lights: L
   ctx.setTransform(cam.z, 0, 0, cam.z, cam.x, cam.y)
   ctx.globalCompositeOperation = 'destination-out'
   for (const l of lights) {
-    if (l.poly.length < 6) continue
+    if (l.poly.length < 6 || !touches(l, cam)) continue
     const g = ctx.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.r)
     g.addColorStop(0, 'rgba(0,0,0,1)')
     g.addColorStop(0.6, 'rgba(0,0,0,0.95)')
@@ -113,8 +158,7 @@ function drawDarkness(ctx: CanvasRenderingContext2D, darkness: number, lights: L
     ctx.closePath()
     ctx.fill()
   }
-  ctx.globalCompositeOperation = 'source-over'
-  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.restore()
 }
 
 /** "#ffd166" → [255, 209, 102]. */
@@ -130,15 +174,15 @@ type LitArea = { x: number; y: number; r: number; poly: number[]; color: string;
  * Coloured light: each light paints its colour inside its visibility polygon, strongest at the centre. This layer is
  * composited over the map with mix-blend-mode "overlay", so the map keeps its detail and takes the light's hue.
  */
-function drawTint(ctx: CanvasRenderingContext2D, lights: LitArea[], cam: Camera, w: number, h: number): void {
-  ctx.setTransform(1, 0, 0, 1, 0, 0)
+function drawTint(ctx: CanvasRenderingContext2D, lights: LitArea[], cam: Camera, w: number, h: number, clip?: number[] | null): void {
+  const touches = beginClip(ctx, clip)
   ctx.globalCompositeOperation = 'source-over'
   ctx.clearRect(0, 0, w, h)
   ctx.setTransform(cam.z, 0, 0, cam.z, cam.x, cam.y)
   // overlapping lights add up (a red and a blue light make purple)
   ctx.globalCompositeOperation = 'lighter'
   for (const l of lights) {
-    if (l.poly.length < 6 || l.intensity <= 0) continue
+    if (l.poly.length < 6 || l.intensity <= 0 || !touches(l, cam)) continue
     const [r, g, b] = rgb(l.color)
     const a = Math.min(1, l.intensity)
     const grad = ctx.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.r)
@@ -152,8 +196,7 @@ function drawTint(ctx: CanvasRenderingContext2D, lights: LitArea[], cam: Camera,
     ctx.closePath()
     ctx.fill()
   }
-  ctx.globalCompositeOperation = 'source-over'
-  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.restore()
 }
 
 function drawGrid(ctx: CanvasRenderingContext2D, scene: VttScene, cam: Camera, w: number, h: number): void {
@@ -325,6 +368,62 @@ const TokenView = memo(function TokenView({
   )
 })
 
+/* Editing marks (GM): drawn in map coordinates, so panning moves them without re-rendering; sizes in screen px. */
+
+const WallsLayer = memo(function WallsLayer({ walls, z, selected }: { walls: VttScene['walls']; z: number; selected?: string[] }): JSX.Element {
+  const sel = new Set(selected ?? [])
+  return (
+    <svg className="absolute left-0 top-0 overflow-visible" width={1} height={1} aria-hidden="true">
+      {walls.map((wl) => {
+        const [ax, ay, bx, by] = wl.c
+        const color = wl.door ? (wl.open ? '#06d6a0' : '#f4a261') : '#ef476f'
+        const on = sel.has(wl.id)
+        return (
+          <g key={wl.id} data-wall={wl.id} data-selected={on || undefined}>
+            {on && <line x1={ax} y1={ay} x2={bx} y2={by} stroke="#ffffff" strokeWidth={7} strokeLinecap="round" strokeOpacity={0.9} vectorEffect="non-scaling-stroke" />}
+            <line x1={ax} y1={ay} x2={bx} y2={by} stroke={color} strokeWidth={3} strokeDasharray={wl.door && wl.open ? '6 4' : undefined} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            {wl.door && <circle cx={(ax + bx) / 2} cy={(ay + by) / 2} r={(on ? 9 : 7) / z} fill={color} stroke={on ? '#fff' : '#000'} strokeWidth={on ? 2.5 : 1} vectorEffect="non-scaling-stroke" data-door={wl.id} />}
+          </g>
+        )
+      })}
+    </svg>
+  )
+})
+
+const LightsLayer = memo(function LightsLayer({ lights, tokens, cell, z, selected }: { lights: VttScene['lights']; tokens: Map<string, VttToken>; cell: number; z: number; selected?: string[] }): JSX.Element {
+  const sel = new Set(selected ?? [])
+  return (
+    <svg className="absolute left-0 top-0 overflow-visible" width={1} height={1} aria-hidden="true">
+      {lights.map((l) => {
+        const p = lightPosition(l, tokens)
+        if (!p) return null
+        const [x, y] = p
+        const on = sel.has(l.id)
+        const ring = <circle cx={x} cy={y} r={l.radius * cell} fill={l.color} fillOpacity={0.06} stroke={l.color} strokeOpacity={0.5} strokeDasharray={l.tokenId ? '2 6' : '4 4'} vectorEffect="non-scaling-stroke" />
+        if (l.tokenId) {
+          // attached: a small bulb on the token's rim (the token itself is what you click)
+          const t = tokens.get(l.tokenId)!
+          const off = ((t.size * cell) / 2) * 0.72
+          return (
+            <g key={l.id} data-light={l.id} data-attached>
+              {ring}
+              <circle cx={x - off} cy={y - off} r={5 / z} fill={l.color} stroke="#000" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+            </g>
+          )
+        }
+        // free: a large, clearly clickable handle (hit radius is 16 px in VttCanvas)
+        return (
+          <g key={l.id} data-light={l.id} data-selected={on || undefined}>
+            {ring}
+            <circle cx={x} cy={y} r={14 / z} fill={l.color} fillOpacity={on ? 0.35 : 0.2} stroke={on ? '#fff' : l.color} strokeOpacity={on ? 1 : 0.7} strokeWidth={on ? 2.5 : 1.5} vectorEffect="non-scaling-stroke" />
+            <circle cx={x} cy={y} r={6 / z} fill={l.color} stroke="#000" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+          </g>
+        )
+      })}
+    </svg>
+  )
+})
+
 export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<HTMLDivElement>>(function VttStage(
   {
     worldId,
@@ -359,97 +458,199 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
 ) {
   const gridRef = useRef<HTMLCanvasElement>(null)
   const tintRef = useRef<HTMLCanvasElement>(null)
-  const overlayRef = useRef<HTMLCanvasElement>(null)
-  const fogBuf = useRef<HTMLCanvasElement | null>(null)
-  const darkBuf = useRef<HTMLCanvasElement | null>(null)
+  const darkRef = useRef<HTMLCanvasElement>(null)
+  const fogRef = useRef<HTMLCanvasElement>(null)
+  const fogBase = useRef<HTMLCanvasElement | null>(null)
+  const fogState = useRef<{ ops: FogOp[] | null; key: string; draft: string | null; drawn: number; dirty: boolean }>({ ops: null, key: '', draft: null, drawn: 0, dirty: false })
+  const lastLights = useRef<LitArea[]>([])
+  const wallDiff = useRef<{ prev: VttScene['walls'] | null; walls: VttScene['walls']; boxes: number[][] }>({ prev: null, walls: [], boxes: [] })
+  const drawnLights = useRef<{ lights: LitArea[]; key: string }>({ lights: [], key: '' })
+  const settle = useRef(0)
+  useEffect(() => () => window.clearTimeout(settle.current), [])
+  const polyCache = useRef(new Map<string, { x: number; y: number; r: number; walls: VttScene['walls']; poly: number[] }>())
   const cell = scene.grid.size
   const sel = useMemo(() => new Set(selectedTokens ?? []), [selectedTokens])
-  const selWalls = useMemo(() => new Set(selectedWalls ?? []), [selectedWalls])
-  const selLights = useMemo(() => new Set(selectedLights ?? []), [selectedLights])
   const tokenMap = useMemo(() => new Map(scene.tokens.map((t) => [t.id, t])), [scene.tokens])
+  // with a map, darkness, colour and fog are painted once in map coordinates and moved by the camera transform
+  // (panning and zooming then cost nothing); without a map they follow the screen as before
+  const inWorld = scene.mapWidth > 0 && scene.mapHeight > 0
+  const fogScale = inWorld ? worldScale(scene.mapWidth, scene.mapHeight) : 1
+  const lightScale = fogScale * 0.5
 
-  // light sources (attached lights follow their token); visibility polygons only change with walls/lights/tokens
+  // light sources (attached lights follow their token). A light's visibility polygon is only recomputed when the
+  // light moves, changes radius, or the walls change: dragging a token does not redo every light.
   const lights = useMemo(() => {
     if (!scene.lighting.enabled) return []
+    const cache = polyCache.current
+    const seen = new Set<string>()
     const out: LitArea[] = []
+    // walls that changed since last time (moved, added, removed, door opened): only lights they touch are redone
+    const wd = wallDiff.current
+    if (wd.walls !== scene.walls) {
+      const before = new Map(wd.walls.map((w) => [w.id, w]))
+      const boxes: number[][] = []
+      const box = (c: number[]): number[] => [Math.min(c[0], c[2]), Math.min(c[1], c[3]), Math.max(c[0], c[2]), Math.max(c[1], c[3])]
+      for (const w of scene.walls) {
+        const old = before.get(w.id)
+        if (old !== w) {
+          boxes.push(box(w.c))
+          if (old) boxes.push(box(old.c))
+        }
+        before.delete(w.id)
+      }
+      for (const old of before.values()) boxes.push(box(old.c))
+      wallDiff.current = { prev: wd.walls, walls: scene.walls, boxes }
+    }
+    const { prev: prevWalls, boxes: changed } = wallDiff.current
     for (const l of scene.lights) {
       const p = lightPosition(l, tokenMap)
       if (!p) continue
       const r = l.radius * cell
-      out.push({ x: p[0], y: p[1], r, poly: visibilityPolygon(p[0], p[1], r, scene.walls), color: l.color, intensity: l.intensity ?? 0.5 })
+      seen.add(l.id)
+      let hit = cache.get(l.id)
+      if (hit && hit.x === p[0] && hit.y === p[1] && hit.r === r && hit.walls !== scene.walls && hit.walls === prevWalls) {
+        // the walls changed somewhere else: this light keeps its shape
+        const [x, y] = p
+        if (!changed.some((b) => b[2] >= x - r && b[0] <= x + r && b[3] >= y - r && b[1] <= y + r)) hit.walls = scene.walls
+      }
+      if (!hit || hit.x !== p[0] || hit.y !== p[1] || hit.r !== r || hit.walls !== scene.walls) {
+        hit = { x: p[0], y: p[1], r, walls: scene.walls, poly: visibilityPolygon(p[0], p[1], r, scene.walls) }
+        cache.set(l.id, hit)
+      }
+      out.push({ x: p[0], y: p[1], r, poly: hit.poly, color: l.color, intensity: l.intensity ?? 0.5 })
     }
+    for (const id of [...cache.keys()]) if (!seen.has(id)) cache.delete(id)
+    // same lights as last time (a token without a light moved): keep the old list, so nothing is repainted
+    const last = lastLights.current
+    if (last.length === out.length && out.every((l, i) => l.poly === last[i].poly && l.color === last[i].color && l.intensity === last[i].intensity)) return last
+    lastLights.current = out
     return out
   }, [scene.lighting.enabled, scene.lights, tokenMap, scene.walls, cell])
 
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1
+  const pw = Math.max(1, Math.round(size.w * dpr))
+  const ph = Math.max(1, Math.round(size.h * dpr))
+  const screenCam = inWorld ? null : { x: cam.x * dpr, y: cam.y * dpr, z: cam.z * dpr }
+
+  // grid: thin lines, always in screen space (cheap)
   useEffect(() => {
-    const dpr = window.devicePixelRatio || 1
-    const w = Math.max(1, Math.round(size.w * dpr))
-    const h = Math.max(1, Math.round(size.h * dpr))
-    const dcam = { x: cam.x * dpr, y: cam.y * dpr, z: cam.z * dpr }
     const grid = gridRef.current
-    if (grid) {
-      if (grid.width !== w || grid.height !== h) {
-        grid.width = w
-        grid.height = h
-      }
-      const ctx = grid.getContext('2d')
-      if (ctx) drawGrid(ctx, scene, dcam, w, h)
-    }
+    const ctx = grid && fit(grid, pw, ph)
+    if (ctx) drawGrid(ctx, scene, { x: cam.x * dpr, y: cam.y * dpr, z: cam.z * dpr }, pw, ph)
+  }, [scene.grid, scene.mapWidth, scene.mapHeight, cam, pw, ph, dpr]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // coloured light and darkness
+  useEffect(() => {
     const tint = tintRef.current
-    if (tint) {
-      if (tint.width !== w || tint.height !== h) {
-        tint.width = w
-        tint.height = h
-      }
-      const tctx = tint.getContext('2d')
-      if (tctx) {
-        if (scene.lighting.enabled) drawTint(tctx, lights, dcam, w, h)
-        else tctx.clearRect(0, 0, w, h)
-      }
+    const dark = darkRef.current
+    if (!tint || !dark) return
+    const [w, h, c] = inWorld ? [Math.ceil(scene.mapWidth * lightScale), Math.ceil(scene.mapHeight * lightScale), { x: 0, y: 0, z: lightScale }] : [pw, ph, screenCam!]
+    const tctx = fit(tint, w, h)
+    const dctx = fit(dark, w, h)
+    if (!tctx || !dctx) return
+    if (!scene.lighting.enabled) {
+      tctx.clearRect(0, 0, w, h)
+      dctx.clearRect(0, 0, w, h)
+      drawnLights.current = { lights: [], key: '' }
+      window.clearTimeout(settle.current)
+      return
     }
-    const over = overlayRef.current
-    if (!over) return
-    if (over.width !== w || over.height !== h) {
-      over.width = w
-      over.height = h
+    // only the area of the lights that changed is repainted (a carried torch moves: a small square, not the map)
+    const key = `${w}x${h}:${scene.lighting.darkness}:${inWorld ? 'w' : `${cam.x},${cam.y},${cam.z}`}`
+    const prev = drawnLights.current
+    let clip: number[] | null = null
+    if (prev.key === key) {
+      const same = (a: LitArea, b: LitArea): boolean => a.poly === b.poly && a.color === b.color && a.intensity === b.intensity && a.r === b.r && a.x === b.x && a.y === b.y
+      const oldBy = new Map(prev.lights.map((l) => [l.poly, l]))
+      const newBy = new Map(lights.map((l) => [l.poly, l]))
+      const dirty = [...lights.filter((l) => !oldBy.has(l.poly) || !same(oldBy.get(l.poly)!, l)), ...prev.lights.filter((l) => !newBy.has(l.poly) || !same(newBy.get(l.poly)!, l))]
+      if (dirty.length === 0) return
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      for (const l of dirty) {
+        x0 = Math.min(x0, (l.x - l.r) * c.z + c.x)
+        y0 = Math.min(y0, (l.y - l.r) * c.z + c.y)
+        x1 = Math.max(x1, (l.x + l.r) * c.z + c.x)
+        y1 = Math.max(y1, (l.y + l.r) * c.z + c.y)
+      }
+      clip = [Math.max(0, Math.floor(x0) - 2), Math.max(0, Math.floor(y0) - 2), Math.min(w, Math.ceil(x1) + 2), Math.min(h, Math.ceil(y1) + 2)]
+      // a big change: simpler to repaint everything
+      if ((clip[2] - clip[0]) * (clip[3] - clip[1]) > w * h * 0.5) clip = null
     }
-    const ctx = over.getContext('2d')
+    const darkness = scene.lighting.darkness
+    drawTint(tctx, lights, c, w, h, clip)
+    drawDarkness(dctx, darkness, lights, c, w, h, clip)
+    drawnLights.current = { lights, key }
+    // a clipped repaint can antialias shadow edges a hair differently: once things settle, one full repaint
+    window.clearTimeout(settle.current)
+    if (clip) {
+      settle.current = window.setTimeout(() => {
+        drawTint(tctx, lights, c, w, h)
+        drawDarkness(dctx, darkness, lights, c, w, h)
+      }, 400)
+    }
+  }, [lights, scene.lighting.enabled, scene.lighting.darkness, inWorld, lightScale, scene.mapWidth, scene.mapHeight, ...(inWorld ? [] : [cam, pw, ph])]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // fog of war: full repaint when the areas change; a brush being painted only adds its newest segment
+  useEffect(() => {
+    const fog = fogRef.current
+    if (!fog) return
+    const [w, h, c] = inWorld ? [Math.ceil(scene.mapWidth * fogScale), Math.ceil(scene.mapHeight * fogScale), { x: 0, y: 0, z: fogScale }] : [pw, ph, screenCam!]
+    const ctx = fit(fog, w, h)
     if (!ctx) return
-    ctx.setTransform(1, 0, 0, 1, 0, 0)
-    ctx.clearRect(0, 0, w, h)
-    const buf = (r: React.MutableRefObject<HTMLCanvasElement | null>): CanvasRenderingContext2D | null => {
-      if (!r.current) r.current = document.createElement('canvas')
-      if (r.current.width !== w || r.current.height !== h) {
-        r.current.width = w
-        r.current.height = h
-      }
-      return r.current.getContext('2d')
+    if (!scene.fog.enabled) {
+      ctx.clearRect(0, 0, w, h)
+      fogState.current = { ops: null, key: '', draft: null, drawn: 0, dirty: false }
+      return
     }
-    if (scene.lighting.enabled) {
-      const dctx = buf(darkBuf)
-      if (dctx) {
-        drawDarkness(dctx, scene.lighting.darkness, lights, dcam, w, h)
-        ctx.globalAlpha = role === 'gm' ? 0.5 : 1
-        ctx.drawImage(darkBuf.current!, 0, 0)
-      }
+    const st = fogState.current
+    const key = inWorld ? `${w}x${h}` : `${w}x${h}:${cam.x},${cam.y},${cam.z}`
+    const draft = draftFog ?? null
+    const ops = scene.fog.ops
+    // areas were only added (a stroke reached the players, a new rectangle): paint just those, in order, on top
+    if (st.ops && ops !== st.ops && st.key === key && !st.dirty && !draft && ops.length > st.ops.length && st.ops.every((o, i) => ops[i] === o)) {
+      paintFogOps(ctx, ops.slice(st.ops.length), c)
+      fogState.current = { ...st, ops }
+      return
     }
-    if (scene.fog.enabled) {
-      const fctx = buf(fogBuf)
-      if (fctx) {
-        drawFog(fctx, scene.fog.ops, draftFog, dcam, w, h)
-        ctx.globalAlpha = role === 'gm' ? 0.55 : 1
-        ctx.drawImage(fogBuf.current!, 0, 0)
-      }
+    const full = st.ops !== ops || st.key !== key
+    if (full || (!draft && st.dirty) || (draft && st.draft !== draft.id)) {
+      drawFog(ctx, scene.fog.ops, null, c, w, h)
+      fogState.current = { ops: scene.fog.ops, key, draft: null, drawn: 0, dirty: false }
     }
-    ctx.globalAlpha = 1
-  }, [scene, cam, size, role, lights, draftFog])
+    if (!draft) return
+    const cur = fogState.current
+    if (draft.shape === 'rect') {
+      // a rectangle changes size: start from the areas without it
+      const base = fogBase.current ?? (fogBase.current = document.createElement('canvas'))
+      if (cur.draft !== draft.id || base.width !== w || base.height !== h) {
+        const bctx = fit(base, w, h)
+        bctx?.clearRect(0, 0, w, h)
+        bctx?.drawImage(fog, 0, 0)
+      } else {
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.globalCompositeOperation = 'copy'
+        ctx.drawImage(base, 0, 0)
+        ctx.globalCompositeOperation = 'source-over'
+      }
+      paintFogOps(ctx, [draft], c)
+      fogState.current = { ...cur, draft: draft.id, drawn: 0, dirty: true }
+      return
+    }
+    // brush: only the part not painted yet (round caps make the joins seamless)
+    const from = cur.draft === draft.id ? Math.max(0, cur.drawn - 2) : 0
+    paintFogOps(ctx, [{ ...draft, points: draft.points.slice(from) }], c)
+    fogState.current = { ...cur, draft: draft.id, drawn: draft.points.length, dirty: true }
+  }, [scene.fog.enabled, scene.fog.ops, draftFog, inWorld, fogScale, scene.mapWidth, scene.mapHeight, ...(inWorld ? [] : [cam, pw, ph])]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const world = { transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`, transformOrigin: '0 0' }
+  // bitmap layers (map, light, fog) get their own compositor layer: moving the camera only moves them, nothing is
+  // repainted (vector layers are left out of this, so text and lines stay sharp when zoomed)
+  const layer = { ...world, willChange: 'transform' as const }
   const toScreen = (x: number, y: number): [number, number] => [x * cam.z + cam.x, y * cam.z + cam.y]
 
   return (
     <div ref={ref} className={cn('relative h-full w-full touch-none select-none overflow-hidden bg-[#0b0d12]', className)} {...rest}>
-      <div className="pointer-events-none absolute left-0 top-0" style={world}>
+      <div className="pointer-events-none absolute left-0 top-0" style={layer}>
         {scene.mapPath && scene.mapWidth > 0 && <img src={assetUrl(worldId, scene.mapPath)} alt="" draggable={false} className="block max-w-none" style={{ width: scene.mapWidth, height: scene.mapHeight }} />}
       </div>
       <canvas ref={gridRef} className="pointer-events-none absolute inset-0 h-full w-full" />
@@ -461,50 +662,35 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
           <TokenView key={t.id} worldId={worldId} t={t} cell={cell} role={role} selected={sel.has(t.id)} current={t.id === currentTokenId} icons={conditionIcons} onPointerDown={onTokenPointerDown} onDoubleClick={onTokenDoubleClick} />
         ))}
       </div>
-      <canvas ref={tintRef} data-light-tint className="pointer-events-none absolute inset-0 h-full w-full" style={{ mixBlendMode: 'overlay' }} />
-      <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full" />
+      {inWorld ? (
+        <>
+          <div className="pointer-events-none absolute left-0 top-0" style={{ ...layer, mixBlendMode: 'overlay' }}>
+            <canvas ref={tintRef} data-light-tint className="block" style={{ width: scene.mapWidth, height: scene.mapHeight }} />
+          </div>
+          <div className="pointer-events-none absolute left-0 top-0" style={{ ...layer, opacity: role === 'gm' ? 0.5 : 1, display: scene.lighting.enabled ? undefined : 'none' }}>
+            <canvas ref={darkRef} data-darkness className="block" style={{ width: scene.mapWidth, height: scene.mapHeight }} />
+          </div>
+          {scene.lighting.enabled && <Outside cam={cam} size={size} map={[scene.mapWidth, scene.mapHeight]} fill={`rgba(0,0,0,${scene.lighting.darkness})`} opacity={role === 'gm' ? 0.5 : 1} />}
+          <div className="pointer-events-none absolute left-0 top-0" style={{ ...layer, opacity: role === 'gm' ? 0.55 : 1, display: scene.fog.enabled ? undefined : 'none' }}>
+            <canvas ref={fogRef} data-fog className="block" style={{ width: scene.mapWidth, height: scene.mapHeight }} />
+          </div>
+          {/* the same darkness / fog over everything outside the map: tokens left off-map stay hidden */}
+          {scene.fog.enabled && <Outside cam={cam} size={size} map={[scene.mapWidth, scene.mapHeight]} fill={FOG_COLOR} opacity={role === 'gm' ? 0.55 : 1} />}
+        </>
+      ) : (
+        <>
+          <canvas ref={tintRef} data-light-tint className="pointer-events-none absolute inset-0 h-full w-full" style={{ mixBlendMode: 'overlay' }} />
+          <canvas ref={darkRef} data-darkness className="pointer-events-none absolute inset-0 h-full w-full" style={{ opacity: role === 'gm' ? 0.5 : 1 }} />
+          <canvas ref={fogRef} data-fog className="pointer-events-none absolute inset-0 h-full w-full" style={{ opacity: role === 'gm' ? 0.55 : 1, display: scene.fog.enabled ? undefined : 'none' }} />
+        </>
+      )}
+      {showEditing && (
+        <div className="pointer-events-none absolute left-0 top-0" style={world}>
+          <WallsLayer walls={scene.walls} z={cam.z} selected={selectedWalls} />
+          <LightsLayer lights={scene.lights} tokens={tokenMap} cell={cell} z={cam.z} selected={selectedLights} />
+        </div>
+      )}
       <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
-        {showEditing &&
-          scene.walls.map((wl) => {
-            const [ax, ay] = toScreen(wl.c[0], wl.c[1])
-            const [bx, by] = toScreen(wl.c[2], wl.c[3])
-            const color = wl.door ? (wl.open ? '#06d6a0' : '#f4a261') : '#ef476f'
-            const on = selWalls.has(wl.id)
-            return (
-              <g key={wl.id} data-wall={wl.id} data-selected={on || undefined}>
-                {on && <line x1={ax} y1={ay} x2={bx} y2={by} stroke="#ffffff" strokeWidth={7} strokeLinecap="round" strokeOpacity={0.9} />}
-                <line x1={ax} y1={ay} x2={bx} y2={by} stroke={color} strokeWidth={3} strokeDasharray={wl.door && wl.open ? '6 4' : undefined} strokeLinecap="round" />
-                {wl.door && <circle cx={(ax + bx) / 2} cy={(ay + by) / 2} r={on ? 9 : 7} fill={color} stroke={on ? '#fff' : '#000'} strokeWidth={on ? 2.5 : 1} data-door={wl.id} />}
-              </g>
-            )
-          })}
-        {showEditing &&
-          scene.lights.map((l) => {
-            const p = lightPosition(l, tokenMap)
-            if (!p) return null
-            const [x, y] = toScreen(p[0], p[1])
-            const on = selLights.has(l.id)
-            const ring = <circle cx={x} cy={y} r={l.radius * cell * cam.z} fill={l.color} fillOpacity={0.06} stroke={l.color} strokeOpacity={0.5} strokeDasharray={l.tokenId ? '2 6' : '4 4'} />
-            if (l.tokenId) {
-              // attached: a small bulb on the token's rim (the token itself is what you click)
-              const t = tokenMap.get(l.tokenId)!
-              const off = (t.size * cell * cam.z) / 2 * 0.72
-              return (
-                <g key={l.id} data-light={l.id} data-attached>
-                  {ring}
-                  <circle cx={x - off} cy={y - off} r={5} fill={l.color} stroke="#000" strokeWidth={1.5} />
-                </g>
-              )
-            }
-            // free: a large, clearly clickable handle (hit radius is 16 px in VttCanvas)
-            return (
-              <g key={l.id} data-light={l.id} data-selected={on || undefined}>
-                {ring}
-                <circle cx={x} cy={y} r={14} fill={l.color} fillOpacity={on ? 0.35 : 0.2} stroke={on ? '#fff' : l.color} strokeOpacity={on ? 1 : 0.7} strokeWidth={on ? 2.5 : 1.5} />
-                <circle cx={x} cy={y} r={6} fill={l.color} stroke="#000" strokeWidth={1.5} />
-              </g>
-            )
-          })}
         {showEditing &&
           selectedFog &&
           selectedFog.length > 0 &&
