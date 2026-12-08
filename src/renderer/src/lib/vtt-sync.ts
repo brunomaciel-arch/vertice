@@ -4,7 +4,7 @@ import { resolveScene } from '@renderer/lib/vtt-tokens'
 import { useSheets } from '@renderer/store/sheets-store'
 import { useTable } from '@renderer/store/table-store'
 import { useApp } from '@renderer/store/app-store'
-import { useVtt } from '@renderer/store/vtt-store'
+import { liveOf, sameLive, useVtt } from '@renderer/store/vtt-store'
 import { useWorld } from '@renderer/store/world-store'
 
 /* ---------------------------- players window sync ---------------------------- */
@@ -47,14 +47,32 @@ function send(message: PlayersMessage): void {
   if (useVtt.getState().playersOpen) window.api.vtt.broadcast(message)
 }
 
+/** The scene the players see, in the mode and quadro chosen for them (other quadros are not sent). */
+function playersScene(): VttScene | null {
+  const s = useVtt.getState()
+  const live = s.followCamera && s.scene ? liveOf(s.scene) : s.live
+  const base = s.followCamera ? s.scene : s.liveScene
+  if (!live || !base || base.id !== live.sceneId) return null
+  const layout = base.theater.layouts.find((l) => l.id === live.layoutId) ?? base.theater.layouts.find((l) => l.id === base.theater.activeLayoutId) ?? base.theater.layouts[0]
+  const scene = sceneForPlayers({ ...base, mode: live.mode, theater: { layouts: [layout], activeLayoutId: layout.id } })
+  return scene && { ...scene, theater: { layouts: scene.theater.layouts.map((l) => ({ ...l, portraits: l.portraits.filter((p) => !p.hidden) })), activeLayoutId: layout.id } }
+}
+
+/** True when what the GM has open is what the players see (pings, rulers and trails only go there). */
+export function gmOnPlayersScene(): boolean {
+  const s = useVtt.getState()
+  return !!s.scene && (s.followCamera || sameLive(s.live, liveOf(s.scene)))
+}
+
 /** Full scene for the players (throttled: dragging a token sends at most ~25 updates per second). */
 export function broadcastScene(now = false): void {
   const flush = (): void => {
     sceneTimer = null
     const s = useVtt.getState()
     if (!s.worldId) return
-    send({ type: 'scene', worldId: s.worldId, scene: sceneForPlayers(s.scene), blackout: s.blackout, table: tableForPlayers(useTable.getState().table) })
-    const view = s.followCamera ? gmView : (s.scene?.playersView ?? null)
+    const scene = playersScene()
+    send({ type: 'scene', worldId: s.worldId, scene, blackout: s.blackout, table: tableForPlayers(useTable.getState().table) })
+    const view = s.followCamera ? gmView : (scene?.playersView ?? null)
     if (view) send({ type: 'camera', view })
   }
   if (now) {
@@ -66,7 +84,7 @@ export function broadcastScene(now = false): void {
 /** The GM camera moved (world rectangle on screen). Followed by the players when "Seguir minha câmera" is on. */
 export function setGmView(view: VttView): void {
   gmView = view
-  if (!useVtt.getState().followCamera || !useVtt.getState().playersOpen) return
+  if (!useVtt.getState().followCamera || !useVtt.getState().playersOpen || useVtt.getState().scene?.mode !== 'tactical') return
   if (cameraFrame) return
   cameraFrame = requestAnimationFrame(() => {
     cameraFrame = 0
@@ -83,24 +101,46 @@ export function pinPlayersView(): boolean {
   const view = gmView
   s.mutate((sc) => ({ ...sc, playersView: view }))
   s.setPlayers({ followCamera: false })
+  // pinning a view shows this scene too
+  useVtt.getState().showToPlayers()
   return true
 }
 
 export function sendPing(x: number, y: number, color: string): void {
-  send({ type: 'ping', x, y, color })
+  if (gmOnPlayersScene()) send({ type: 'ping', x, y, color })
 }
 
 export function sendRuler(points: number[] | null, label: string): void {
-  send({ type: 'ruler', points, label })
+  if (gmOnPlayersScene() || points === null) send({ type: 'ruler', points, label })
 }
 
 export function sendTrails(trails: TrailStroke[]): void {
-  send({ type: 'trail', trails })
+  if (gmOnPlayersScene() || trails.length === 0) send({ type: 'trail', trails })
 }
 
 // any change that players can see is pushed to their window
 useVtt.subscribe((s, prev) => {
-  if (s.scene !== prev.scene || s.blackout !== prev.blackout || s.followCamera !== prev.followCamera || (s.playersOpen && !prev.playersOpen) || s.worldId !== prev.worldId) broadcastScene()
+  // keep "what the players see" up to date: following the GM, or edits to the scene they are looking at
+  if (s.scene && s.scene !== prev.scene) {
+    if (s.followCamera) {
+      const live = liveOf(s.scene)
+      useVtt.setState({ live: sameLive(live, s.live) ? s.live : live, liveScene: s.scene })
+      return
+    }
+    if (s.live?.sceneId === s.scene.id && s.liveScene !== s.scene) {
+      useVtt.setState({ liveScene: s.scene })
+      return
+    }
+  }
+  if (s.followCamera && !prev.followCamera && s.scene) {
+    useVtt.setState({ live: liveOf(s.scene), liveScene: s.scene })
+    return
+  }
+  if (s.playersOpen && !prev.playersOpen && !s.live && s.scene) {
+    useVtt.setState({ live: liveOf(s.scene), liveScene: s.scene })
+    return
+  }
+  if (s.scene !== prev.scene || s.live !== prev.live || s.liveScene !== prev.liveScene || s.blackout !== prev.blackout || s.followCamera !== prev.followCamera || (s.playersOpen && !prev.playersOpen) || s.worldId !== prev.worldId) broadcastScene()
 })
 // a linked token changes when its page (name, avatar) or its sheet (PV, conditions) changes
 useWorld.subscribe((s, prev) => {
@@ -129,6 +169,8 @@ export function activateVttScene(sceneId: string): void {
     .openScene(sceneId)
     .then(() => {
       useVtt.getState().setPlayers({ blackout: false })
+      // a Flow trigger is the GM asking for it: the players see this scene
+      useVtt.getState().showToPlayers()
       broadcastScene(true)
     })
   useApp.getState().go('vtt')

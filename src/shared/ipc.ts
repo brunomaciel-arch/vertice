@@ -31,6 +31,7 @@ import type {
   VttScene,
   VttSceneMeta,
   ImportAssetsResult,
+  MoveFilesResult,
   JournalCreateInput,
   JournalDoc,
   JournalMeta,
@@ -98,6 +99,7 @@ export const IPC = {
   filesDelete: 'files:delete',
   filesReveal: 'files:reveal',
   filesOpen: 'files:open',
+  filesMove: 'files:move',
   imageSaveBytes: 'images:save-bytes',
   flowsIndex: 'flows:index',
   flowsCreate: 'flows:create',
@@ -309,5 +311,7 @@ export interface Api {
     delete(worldId: string, paths: string[]): Promise<{ trashed: number; failed: number }>
     reveal(worldId: string, path: string): Promise<void>
     open(worldId: string, path: string): Promise<void>
+    /** Moves files to another folder of the Files and updates every reference to them. */
+    move(worldId: string, paths: string[], folder: string): Promise<MoveFilesResult>
   }
 }

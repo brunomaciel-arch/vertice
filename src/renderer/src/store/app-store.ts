@@ -1,6 +1,7 @@
 import { toast } from 'sonner'
 import { create } from 'zustand'
 import type { RecentVault, ThemeName, VaultInfo, WorldInput, WorldMeta } from '@shared/types'
+import { saveQueue } from '@renderer/lib/save-queue'
 
 export type View =
   | 'worlds'
@@ -77,6 +78,8 @@ interface AppState {
 
   refreshWorlds: () => Promise<void>
   enterWorld: (id: string) => void
+  /** Reloads everything of the open world from disk (after files changed outside the editors, like a move). */
+  reloadWorld: () => Promise<void>
   go: (view: View) => void
   saveWorld: (existingId: string | null, input: WorldInput) => Promise<boolean>
   duplicateWorld: (id: string) => Promise<void>
@@ -205,6 +208,16 @@ export const useApp = create<AppState>()((set, get) => {
     },
 
     enterWorld: (id) => set({ currentWorldId: id, view: 'world-home' }),
+    reloadWorld: async () => {
+      const { currentWorldId: id, view } = get()
+      if (!id) return
+      await saveQueue.flushAll()
+      // closing and reopening remounts every view and reloads every store of the world
+      set({ currentWorldId: null })
+      await new Promise((r) => setTimeout(r, 0))
+      set({ currentWorldId: id, view })
+      await get().refreshWorlds()
+    },
     go: (view) => {
       if (view !== 'worlds' && !get().currentWorldId) return
       set({ view })

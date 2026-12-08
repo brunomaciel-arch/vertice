@@ -20,6 +20,15 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
 
 - Menções ficam como `[@Nome](entity:<id>)` e callouts como `> [!warning]`, compatíveis com o Obsidian.
 - Imagens coladas ou arrastadas vão para `assets/` e são citadas por caminho relativo.
+- **Arquivos com o mesmo nome**: ao importar qualquer arquivo (tela Arquivos, "Enviar do computador…", áudios,
+  mapas), se os Arquivos já têm um com esse nome em qualquer pasta, o Vértice pergunta: **Manter os dois** (o novo
+  entra como `nome-2.png`) ou **Ficar só com o original** (o novo não é copiado e o original é usado no lugar).
+  O aviso diz onde está o original e se o conteúdo é idêntico. Com vários arquivos, "Fazer o mesmo para os próximos"
+  responde o resto. Arquivos novos mantêm o nome original (sem o código aleatório das versões antigas).
+- **Mover arquivos**: na tela Arquivos, selecione um arquivo → "Mover para outra pasta…", ou arraste o cartão para
+  uma pasta ou para o caminho no topo. Tudo o que usa o arquivo (páginas, fichas, avatares, cenas, sons, Fluxo,
+  capa) passa a apontar para o novo lugar. Se a pasta de destino já tem um arquivo com o mesmo nome, ele pergunta:
+  manter os dois ou não mover.
 - **Escolher imagem**: todo lugar que aceita imagem (avatar, capa do mundo, mapa, retrato da ficha, nó Imagem do
   Fluxo, imagem no texto, cenário do Teatro, token de objeto) abre o mesmo seletor: "Enviar do computador…" importa um
   arquivo novo, ou clique numa imagem que já está nos **Arquivos** do mundo (com busca) para reaproveitá-la.
@@ -129,8 +138,12 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
   Arraste para a TV / projetor ou compartilhe no Discord; `F11` ou dois cliques deixam em tela cheia.
   Ela recebe tudo por IPC: mapa, tokens visíveis, névoa, luz, régua, pings, áreas de efeito, riscos, traçados,
   iniciativa e o palco do Teatro.
-  "Seguir minha câmera" faz os jogadores verem o mesmo enquadramento que você; desligado, eles veem o enquadramento
-  fixado em "Cena → Fixar minha visão atual". "Tela preta" escurece a tela deles (pausa, troca de cena).
+  "Seguir minha tela" faz os jogadores acompanharem tudo o que você abre: cena, modo (Tático/Teatro), quadro e
+  câmera. Desligado, eles ficam no que você mostrou por último e você pode abrir outras cenas, trocar de modo ou de
+  quadro e preparar tudo em paz; para mudar a tela deles use **"Mostrar aos jogadores"** (na barra, quando o que
+  está aberto é diferente, e em "Cena → Visão dos jogadores", que diz o que eles estão vendo). A cena que está com
+  eles tem o ícone de tela na lista de cenas. Pings, réguas e traçados só vão para eles quando você está na mesma
+  cena. "Fixar minha visão atual" (`Espaço`) fixa o enquadramento e mostra a cena. "Tela preta" escurece a tela deles.
 - **Tokens**: arraste qualquer entidade da lista à esquerda para o mapa. Personagens ficam **ligados à ficha**
   (PV mudado na mesa muda a ficha, e vice-versa; as condições acompanham o personagem em todas as cenas).
   Criaturas entram como **cópia própria** (cada lobo com seus PV e suas condições). Dá para trocar no cartão do token. `H` oculta dos jogadores; dois cliques abrem a ficha ao lado.
@@ -192,6 +205,14 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
 - **Limpar a tela**: o painel lateral direito agora tem só Cena, Iniciativa e Sons, mais estreito. `]` (ou o botão
   no canto direito da barra) o esconde e `[` esconde a lista de cenas. `Ctrl+\` recolhe o menu principal.
 - **Teatro da Mente**: cenário + retratos (arraste entidades para o palco; clique para destacar quem fala) + legenda.
+  - **Quadros**: uma cena de Teatro pode ter vários quadros (taverna, porão, telhado…), cada um com cenário,
+    enquadramento, retratos e legenda próprios. "Novo", renomear (lápis ou dois cliques), subir, duplicar e excluir
+    ficam em "Cena → Quadros". Clicar num quadro o abre para você; os jogadores só mudam com "Mostrar aos jogadores".
+  - **Enquadrar o cenário**: arraste o cenário no palco para mover e use a roda do mouse para aproximar; os
+    jogadores veem o mesmo recorte, em qualquer formato de tela. "Preencher a tela" corta as bordas; "Imagem
+    inteira" mostra tudo. "Reenquadrar" volta ao padrão.
+  - **Retratos ocultos**: o olho na lista de retratos esconde um retrato dos jogadores sem tirá-lo do palco (para
+    você ele fica apagado, tracejado e com um olho cortado). Outro clique revela.
 - **Iniciativa**: adiciona tokens, rola usando a fórmula (padrão `1d20 + @{Iniciativa}` da ficha; sem ficha, `1d20`),
   ordena, avança turnos e rodadas; o token da vez brilha nas duas janelas. As rolagens vão para o histórico.
 - **Sons**: músicas (uma por vez), ambientes e efeitos (se somam); volume por faixa e geral. Tocam neste computador.
@@ -211,7 +232,7 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
 - Setas: movem a seleção uma célula · `Alt` ao soltar: sem encaixe na grade · `H`: oculta/mostra tokens, áreas e riscos
 - `Delete`: remove tudo o que está selecionado · `Ctrl+Z` / `Ctrl+Y`: desfazer / refazer · `Esc`: cancela
 - `C`: Configurações de Mesa · `]`: painel lateral direito · `[`: lista de cenas
-- `Espaço`: fixa a visão atual para os jogadores · `Shift` + `Espaço`: liga/desliga "Seguir minha câmera"
+- `Espaço`: fixa a visão atual para os jogadores (e mostra a cena) · `Shift` + `Espaço`: liga/desliga "Seguir minha tela"
 - `Esc` dentro de um campo de texto (tamanho da célula, raio da luz…) sai do campo e devolve os atalhos; campos
   numéricos só aceitam números (e o sinal de menos quando o valor pode ser negativo)
 - Em desenvolvimento (`npm run dev`), `F12` ou `Ctrl+Shift+I` abrem as DevTools.

@@ -265,6 +265,15 @@ export interface AssetListing {
 export interface ImportAssetsResult {
   imported: string[]
   skipped: number
+  /** Files with a name already in the Files where the user chose to keep only the original. */
+  kept?: number
+}
+
+export interface MoveFilesResult {
+  moved: Array<{ from: string; to: string }>
+  skipped: number
+  /** World files (pages, sheets, scenes…) whose references were updated. */
+  updatedFiles: number
 }
 
 /* ------------------------------------------------------------------ */
@@ -899,6 +908,29 @@ export interface VttPortrait {
   name: string
   imagePath?: string
   framing?: ImageFraming | null
+  /** On the stage for the GM only (prepared, not revealed yet). */
+  hidden?: boolean
+}
+
+/** "Quadro" of a Theater of the Mind scene: its own backdrop, framing, portraits and caption. */
+export interface TheaterLayout {
+  id: string
+  name: string
+  backgroundPath?: string
+  /** How the backdrop is framed on screen (pan with the mouse, zoom with the wheel). */
+  framing?: ImageFraming | null
+  /** cover: fills the screen (crops the edges); contain: the whole image is shown. */
+  fit: 'cover' | 'contain'
+  portraits: VttPortrait[]
+  spotlightId?: string
+  caption: string
+}
+
+/** What the players window shows: chosen by the GM ("Mostrar aos jogadores") or following the GM screen. */
+export interface PlayersLive {
+  sceneId: string
+  mode: VttMode
+  layoutId?: string
 }
 
 export interface InitiativeEntry {
@@ -934,7 +966,7 @@ export interface VttScene {
   drawings: VttDrawing[]
   fog: { enabled: boolean; ops: FogOp[] }
   lighting: { enabled: boolean; darkness: number }
-  theater: { backgroundPath?: string; portraits: VttPortrait[]; spotlightId?: string; caption: string }
+  theater: { layouts: TheaterLayout[]; activeLayoutId: string }
   initiative: { round: number; turn: number; entries: InitiativeEntry[]; visible: boolean; formula: string }
   /** World rectangle shown to the players when the camera does not follow the GM. */
   playersView?: VttView

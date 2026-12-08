@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { pickImage } from '@renderer/components/ImagePicker'
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Dices, Eye, EyeOff, ImagePlus, Lightbulb, Loader2, Music, Pause, Play, Plus, Repeat, ScrollText, Square, Swords, Trash2, UserPlus, Volume2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Dices, Eye, EyeOff, ImagePlus, Lightbulb, Loader2, MonitorPlay, Music, Pause, Pencil, Play, Plus, Repeat, RotateCcw, ScrollText, Square, Swords, Trash2, UserPlus, Volume2, X } from 'lucide-react'
 import { toast } from 'sonner'
-import type { InitiativeEntry, SoundTrack, VttDrawing, VttLight, VttScene, VttTemplate, VttTemplateKind, VttToken } from '@shared/types'
-import { TOKEN_COLORS } from '@shared/vtt-model'
+import type { InitiativeEntry, SoundTrack, TheaterLayout, VttDrawing, VttLight, VttScene, VttTemplate, VttTemplateKind, VttToken } from '@shared/types'
+import { activeLayout, MAX_LAYOUTS, newLayout, TOKEN_COLORS, withLayout } from '@shared/vtt-model'
 import { Button } from '@renderer/components/ui/button'
 import { Input } from '@renderer/components/ui/input'
 import { NumField } from '@renderer/components/sheet/fields'
@@ -23,7 +23,7 @@ import { assetUrl, cn } from '@renderer/lib/utils'
 import { useApp } from '@renderer/store/app-store'
 import { useRolls } from '@renderer/store/roll-store'
 import { useSheets } from '@renderer/store/sheets-store'
-import { NO_SELECTION, useVtt, type VttSelection } from '@renderer/store/vtt-store'
+import { liveOf, NO_SELECTION, sameLive, useVtt, type VttSelection } from '@renderer/store/vtt-store'
 import { useWorld } from '@renderer/store/world-store'
 
 const uid = (): string => globalThis.crypto.randomUUID()
@@ -103,40 +103,7 @@ export function ScenePanel({ worldId, scene }: { worldId: string; scene: VttScen
       </Section>
 
       {scene.mode === 'theater' ? (
-        <Section title="Palco">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={async () => {
-              try {
-                const p = await pickImage(worldId, 'images')
-                if (p) mutate((s) => ({ ...s, theater: { ...s.theater, backgroundPath: p } }))
-              } catch (e) {
-                toast.error(e instanceof Error ? e.message : 'Não foi possível usar a imagem.')
-              }
-            }}
-          >
-            <ImagePlus /> {scene.theater.backgroundPath ? 'Trocar cenário' : 'Escolher cenário'}
-          </Button>
-          <label className="grid gap-1">
-            <span className={label}>Legenda / narração (aparece para os jogadores)</span>
-            <textarea aria-label="Legenda do palco" value={scene.theater.caption} rows={3} maxLength={2000} onChange={(e) => mutate((s) => ({ ...s, theater: { ...s.theater, caption: e.target.value } }), 'caption')} className="rounded-md border border-input bg-background px-2 py-1 text-sm" />
-          </label>
-          <span className={label}>Retratos (arraste entidades da lista à esquerda para o palco; clique no retrato para destacar)</span>
-          <ul className="grid gap-1">
-            {scene.theater.portraits.map((p, i) => (
-              <li key={p.id} className="flex items-center gap-1.5 text-sm">
-                <span className={cn('min-w-0 flex-1 truncate', scene.theater.spotlightId === p.id && 'font-semibold text-amber-500')}>{p.name}</span>
-                <button type="button" aria-label={`Mover ${p.name} para a esquerda`} disabled={i === 0} className="rounded p-1 hover:bg-accent disabled:opacity-30" onClick={() => mutate((s) => { const ps = [...s.theater.portraits]; [ps[i - 1], ps[i]] = [ps[i], ps[i - 1]]; return { ...s, theater: { ...s.theater, portraits: ps } } })}>
-                  <ArrowUp className="size-3.5 -rotate-90" />
-                </button>
-                <button type="button" aria-label={`Remover ${p.name} do palco`} className="rounded p-1 hover:bg-accent hover:text-destructive" onClick={() => mutate((s) => ({ ...s, theater: { ...s.theater, portraits: s.theater.portraits.filter((x) => x.id !== p.id), spotlightId: s.theater.spotlightId === p.id ? undefined : s.theater.spotlightId } }))}>
-                  <X className="size-3.5" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Section>
+        <TheaterSections scene={scene} worldId={worldId} />
       ) : (
         <>
           <Section title="Mapa">
@@ -290,14 +257,7 @@ export function ScenePanel({ worldId, scene }: { worldId: string; scene: VttScen
           </Section>
         </>
       )}
-      <Section title="Visão dos jogadores">
-        <p className="text-[11px] text-muted-foreground">Com "Seguir minha câmera" desligado, os jogadores veem o enquadramento fixado aqui.</p>
-        <Button variant="outline" size="sm" className="h-auto min-h-8 justify-between whitespace-normal py-1 text-left" onClick={() => pinPlayersView() && toast.success('Enquadramento dos jogadores fixado.')}>
-          Fixar minha visão atual
-          <kbd className="rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground">Espaço</kbd>
-        </Button>
-        <p className="text-[11px] text-muted-foreground">Atalhos: Espaço fixa a visão atual; Shift+Espaço liga/desliga "Seguir minha câmera".</p>
-      </Section>
+      <PlayersViewSection scene={scene} />
     </div>
   )
 }
@@ -1259,5 +1219,212 @@ export function ToolOptions(): JSX.Element | null {
         </>
       )}
     </div>
+  )
+}
+
+/* ============================ Theater of the Mind ============================ */
+
+function TheaterSections({ scene, worldId }: { scene: VttScene; worldId: string }): JSX.Element {
+  const mutate = useVtt((s) => s.mutate)
+  const live = useVtt((s) => s.live)
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const th = activeLayout(scene)
+  const setLayout = (fn: (l: TheaterLayout) => TheaterLayout, key?: string): void => mutate((s) => withLayout(s, fn), key)
+  const addLayout = (l: TheaterLayout): void => {
+    if (scene.theater.layouts.length >= MAX_LAYOUTS) return void toast.error(`No máximo ${MAX_LAYOUTS} quadros por cena.`)
+    mutate((s) => ({ ...s, theater: { layouts: [...s.theater.layouts, l], activeLayoutId: l.id } }))
+  }
+  const liveHere = live?.sceneId === scene.id && live.mode === 'theater'
+  return (
+    <>
+      <Section
+        title="Quadros"
+        actions={
+          <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[11px]" onClick={() => addLayout(newLayout(`Quadro ${scene.theater.layouts.length + 1}`))}>
+            <Plus /> Novo
+          </Button>
+        }
+      >
+        <p className="text-[11px] text-muted-foreground">Cada quadro tem seu cenário, retratos e legenda (taverna, porão, telhado…). Os jogadores só mudam de quadro quando você mostra.</p>
+        <ul role="radiogroup" aria-label="Quadros do teatro" className="grid gap-1">
+          {scene.theater.layouts.map((l, i) => (
+            <li key={l.id} className="flex items-center gap-1">
+              {renaming === l.id ? (
+                <Input
+                  autoFocus
+                  aria-label="Nome do quadro"
+                  defaultValue={l.name}
+                  maxLength={60}
+                  className="h-7"
+                  onBlur={(e) => {
+                    const name = e.target.value.trim()
+                    if (name) mutate((s) => withLayout(s, (x) => ({ ...x, name }), l.id))
+                    setRenaming(null)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
+                    if (e.key === 'Escape') {
+                      e.stopPropagation()
+                      setRenaming(null)
+                    }
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={l.id === th.id}
+                  onClick={() => mutate((s) => ({ ...s, theater: { ...s.theater, activeLayoutId: l.id } }))}
+                  onDoubleClick={() => setRenaming(l.id)}
+                  title="Clique para editar este quadro; dois cliques renomeiam"
+                  className={cn('flex min-w-0 flex-1 items-center gap-1.5 rounded-md border px-2 py-1 text-left text-xs', l.id === th.id ? 'border-primary bg-primary/10 font-semibold' : 'hover:bg-accent')}
+                >
+                  <span className="min-w-0 flex-1 truncate">{l.name}</span>
+                  {liveHere && live?.layoutId === l.id && <MonitorPlay className="size-3.5 shrink-0 text-primary" aria-label="Com os jogadores" />}
+                </button>
+              )}
+              <button type="button" aria-label={`Subir ${l.name}`} disabled={i === 0} className="rounded p-1 hover:bg-accent disabled:opacity-30" onClick={() => mutate((s) => { const ls = [...s.theater.layouts]; [ls[i - 1], ls[i]] = [ls[i], ls[i - 1]]; return { ...s, theater: { ...s.theater, layouts: ls } } })}>
+                <ArrowUp className="size-3.5" />
+              </button>
+              <button type="button" aria-label={`Renomear ${l.name}`} className="rounded p-1 hover:bg-accent" onClick={() => setRenaming(l.id)}>
+                <Pencil className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Duplicar ${l.name}`}
+                className="rounded p-1 hover:bg-accent"
+                onClick={() => addLayout({ ...structuredClone(l), id: uid(), name: `${l.name} (cópia)`.slice(0, 60), portraits: l.portraits.map((p) => ({ ...p, id: uid() })), spotlightId: undefined })}
+              >
+                <Copy className="size-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label={`Excluir ${l.name}`}
+                disabled={scene.theater.layouts.length < 2}
+                className="rounded p-1 hover:bg-accent hover:text-destructive disabled:opacity-30"
+                onClick={() =>
+                  useApp.getState().askConfirm({
+                    title: `Excluir o quadro "${l.name}"?`,
+                    description: 'Cenário, retratos e legenda deste quadro saem da cena. Dá para desfazer com Ctrl+Z.',
+                    confirmLabel: 'Excluir quadro',
+                    destructive: true,
+                    onConfirm: () =>
+                      mutate((s) => {
+                        const layouts = s.theater.layouts.filter((x) => x.id !== l.id)
+                        return { ...s, theater: { layouts, activeLayoutId: s.theater.activeLayoutId === l.id ? layouts[0].id : s.theater.activeLayoutId } }
+                      })
+                  })
+                }
+              >
+                <Trash2 className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Section>
+      <Section title={`Palco: ${th.name}`}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={async () => {
+            try {
+              const p = await pickImage(worldId, 'images')
+              if (p) setLayout((l) => ({ ...l, backgroundPath: p, framing: null }))
+            } catch (e) {
+              toast.error(e instanceof Error ? e.message : 'Não foi possível usar a imagem.')
+            }
+          }}
+        >
+          <ImagePlus /> {th.backgroundPath ? 'Trocar cenário' : 'Escolher cenário'}
+        </Button>
+        {th.backgroundPath && (
+          <>
+            <div role="radiogroup" aria-label="Encaixe do cenário" className="flex rounded-md border p-0.5 text-xs">
+              {(
+                [
+                  ['cover', 'Preencher a tela'],
+                  ['contain', 'Imagem inteira']
+                ] as const
+              ).map(([f, l]) => (
+                <button key={f} type="button" role="radio" aria-checked={th.fit === f} onClick={() => setLayout((x) => ({ ...x, fit: f }))} className={cn('flex-1 rounded px-1 py-1', th.fit === f ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}>
+                  {l}
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-muted-foreground">Arraste o cenário no palco para mover e use a roda do mouse para aproximar. Os jogadores veem o mesmo enquadramento.</p>
+            {th.framing && (
+              <Button variant="ghost" size="sm" onClick={() => setLayout((l) => ({ ...l, framing: null }))}>
+                <RotateCcw /> Reenquadrar ({Math.round(th.framing.zoom * 100)}%)
+              </Button>
+            )}
+          </>
+        )}
+        <label className="grid gap-1">
+          <span className={label}>Legenda / narração (aparece para os jogadores)</span>
+          <textarea aria-label="Legenda do palco" value={th.caption} rows={3} maxLength={2000} onChange={(e) => setLayout((l) => ({ ...l, caption: e.target.value }), `caption:${th.id}`)} className="rounded-md border border-input bg-background px-2 py-1 text-sm" />
+        </label>
+        <span className={label}>Retratos (arraste entidades da lista à esquerda para o palco; clique no retrato para destacar)</span>
+        <ul className="grid gap-1">
+          {th.portraits.map((p, i) => (
+            <li key={p.id} className="flex items-center gap-1 text-sm">
+              <span className={cn('min-w-0 flex-1 truncate', th.spotlightId === p.id && 'font-semibold text-amber-500', p.hidden && 'text-muted-foreground line-through decoration-dotted')}>{p.name}</span>
+              <button
+                type="button"
+                aria-pressed={!!p.hidden}
+                aria-label={p.hidden ? `Mostrar ${p.name} aos jogadores` : `Ocultar ${p.name} dos jogadores`}
+                title={p.hidden ? 'Oculto: só você vê' : 'Visível para os jogadores'}
+                className={cn('rounded p-1 hover:bg-accent', p.hidden && 'text-amber-500')}
+                onClick={() => setLayout((l) => ({ ...l, portraits: l.portraits.map((x) => (x.id === p.id ? { ...x, hidden: !x.hidden } : x)) }))}
+              >
+                {p.hidden ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+              </button>
+              <button type="button" aria-label={`Mover ${p.name} para a esquerda`} disabled={i === 0} className="rounded p-1 hover:bg-accent disabled:opacity-30" onClick={() => setLayout((l) => { const ps = [...l.portraits]; [ps[i - 1], ps[i]] = [ps[i], ps[i - 1]]; return { ...l, portraits: ps } })}>
+                <ArrowUp className="size-3.5 -rotate-90" />
+              </button>
+              <button type="button" aria-label={`Remover ${p.name} do palco`} className="rounded p-1 hover:bg-accent hover:text-destructive" onClick={() => setLayout((l) => ({ ...l, portraits: l.portraits.filter((x) => x.id !== p.id), spotlightId: l.spotlightId === p.id ? undefined : l.spotlightId }))}>
+                <X className="size-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Section>
+    </>
+  )
+}
+
+/* ============================== players view ============================== */
+
+function PlayersViewSection({ scene }: { scene: VttScene }): JSX.Element {
+  const follow = useVtt((s) => s.followCamera)
+  const live = useVtt((s) => s.live)
+  const liveScene = useVtt((s) => s.liveScene)
+  const here = sameLive(live, liveOf(scene))
+  const what = (): string => {
+    if (!live || !liveScene) return 'nada (tela vazia)'
+    const layout = liveScene.theater.layouts.find((l) => l.id === live.layoutId)
+    const where = live.mode === 'theater' ? `Teatro${layout ? ` — ${layout.name}` : ''}` : 'Tático'
+    return `${live.sceneId === scene.id ? 'esta cena' : `"${liveScene.name}"`} · ${where}`
+  }
+  return (
+    <Section title="Visão dos jogadores">
+      <p data-players-see className="text-xs">
+        <span className="text-muted-foreground">Jogadores veem: </span>
+        <span className={cn('font-semibold', here && 'text-primary')}>{follow ? 'a sua tela (seguindo)' : what()}</span>
+      </p>
+      {!follow && (
+        <Button size="sm" variant={here ? 'outline' : 'default'} disabled={here} onClick={() => v().showToPlayers()} title="Os jogadores passam a ver esta cena, neste modo (e neste quadro do Teatro)">
+          <MonitorPlay /> {here ? 'Já está com os jogadores' : scene.mode === 'theater' ? 'Mostrar este quadro aos jogadores' : 'Mostrar esta cena aos jogadores'}
+        </Button>
+      )}
+      {scene.mode === 'tactical' && (
+        <Button variant="outline" size="sm" className="h-auto min-h-8 justify-between whitespace-normal py-1 text-left" onClick={() => pinPlayersView() && toast.success('Enquadramento dos jogadores fixado.')}>
+          Fixar minha visão atual
+          <kbd className="rounded border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground">Espaço</kbd>
+        </Button>
+      )}
+      <p className="text-[11px] text-muted-foreground">
+        Com "Seguir minha tela" desligado, você pode abrir outras cenas, mudar de modo ou de quadro e preparar tudo: os jogadores só mudam quando você mostra.{scene.mode === 'tactical' ? ' Espaço fixa a visão atual (e mostra a cena); Shift+Espaço liga/desliga "Seguir minha tela".' : ''}
+      </p>
+    </Section>
   )
 }

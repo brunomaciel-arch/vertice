@@ -47,7 +47,7 @@ import { entitySearchText, matchesQuery } from '@renderer/lib/entity-meta'
 import { vttSceneActions } from '@renderer/lib/item-actions'
 import { cn } from '@renderer/lib/utils'
 import '@renderer/lib/vtt-sync'
-import { useVtt, type VttTool } from '@renderer/store/vtt-store'
+import { liveOf, sameLive, useVtt, type VttTool } from '@renderer/store/vtt-store'
 import { useWorld } from '@renderer/store/world-store'
 
 const TOOLS: Array<{ id: VttTool; label: string; key: string; icon: LucideIcon }> = [
@@ -208,6 +208,8 @@ export function VttView(): JSX.Element {
   const canRedo = useVtt((s) => s.future.length > 0)
   const playersOpen = useVtt((s) => s.playersOpen)
   const followCamera = useVtt((s) => s.followCamera)
+  const live = useVtt((s) => s.live)
+  const liveSceneId = live?.sceneId
   const measureOnDrag = useVtt((s) => s.measureOnDrag)
   const blackout = useVtt((s) => s.blackout)
   const [newOpen, setNewOpen] = useState(false)
@@ -266,6 +268,7 @@ export function VttView(): JSX.Element {
                         <span className="block truncate text-sm font-medium">{m.name}</span>
                         <span className="block text-[11px] text-muted-foreground">{m.mode === 'theater' ? 'Teatro da Mente' : `${m.tokenCount} token(s)`}</span>
                       </span>
+                      {playersOpen && liveSceneId === m.id && <MonitorPlay data-live-scene className="ml-auto size-4 shrink-0 text-primary" aria-label="Com os jogadores" />}
                     </button>
                   </li>
                 </ActionsContextMenu>
@@ -322,9 +325,14 @@ export function VttView(): JSX.Element {
           {playersOpen ? (
             <>
               <label className="flex items-center gap-1.5 text-xs" title="Os jogadores veem o mesmo enquadramento que você">
-                <input type="checkbox" title="Shift+Espaço" checked={followCamera} onChange={(e) => v().setPlayers({ followCamera: e.target.checked })} className="accent-[hsl(var(--primary))]" />
-                Seguir minha câmera
+                <input type="checkbox" title="Os jogadores acompanham sua cena, modo, quadro e câmera (Shift+Espaço)" checked={followCamera} onChange={(e) => v().setPlayers({ followCamera: e.target.checked })} className="accent-[hsl(var(--primary))]" />
+                Seguir minha tela
               </label>
+              {!followCamera && scene && !sameLive(live, liveOf(scene)) && (
+                <Button size="sm" data-show-players onClick={() => v().showToPlayers()} title="Os jogadores ainda veem outra cena, modo ou quadro. Clique para mostrar o que está aberto aqui.">
+                  <MonitorPlay /> Mostrar aos jogadores
+                </Button>
+              )}
               <Button size="sm" variant={blackout ? 'default' : 'outline'} aria-pressed={blackout} onClick={() => v().setPlayers({ blackout: !blackout })} title="Escurece a tela dos jogadores (pausa, troca de cena)">
                 <Eye /> {blackout ? 'Mostrar tela' : 'Tela preta'}
               </Button>

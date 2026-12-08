@@ -1,5 +1,5 @@
-import { shell } from 'electron'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { BrowserWindow, dialog, shell } from 'electron'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type {
@@ -70,11 +70,97 @@ export const ALLOWED_ASSET_EXT = new Set([
 
 export const isAllowedAssetExtension = (ext: string): boolean => ALLOWED_ASSET_EXT.has(ext.toLowerCase())
 
+/* ------------------------------------------------------------------ */
+/* Files with the same name                                            */
+/* ------------------------------------------------------------------ */
+
+/** What to do when a file with the same name is already in the Files. */
+export type DuplicateChoice = 'both' | 'original'
+export type DuplicateAsker = (info: { name: string; existing: string; identical: boolean }) => Promise<DuplicateChoice>
+
+/**
+ * Asks with a dialog. With several files at once, "Fazer o mesmo para os próximos" answers the rest.
+ * `verb` changes the wording for moves ("mover") instead of imports.
+ */
+export function duplicateAsker(win: BrowserWindow | null, several: boolean, verb: 'import' | 'move' = 'import'): DuplicateAsker {
+  let remembered: DuplicateChoice | null = null
+  return async ({ name, existing, identical }) => {
+    if (remembered) return remembered
+    const parent = win ?? BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? null
+    const options: Electron.MessageBoxOptions = {
+      type: 'question',
+      title: 'Arquivo com o mesmo nome',
+      message: `Já existe um arquivo chamado "${path.posix.basename(existing)}" nos Arquivos.`,
+      detail:
+        `Onde está: ${existing.replace(/^assets\/?/, 'Arquivos/')}\n` +
+        (identical ? 'Os dois têm exatamente o mesmo conteúdo.' : 'O conteúdo é diferente.') +
+        (verb === 'import'
+          ? `\n\nManter os dois: o novo entra com outro nome (ex.: ${name.replace(/(\.[^.]+)$/, '-2$1')}).\nFicar só com o original: o novo não é copiado e o original é usado no lugar dele.`
+          : `\n\nManter os dois: o arquivo movido ganha outro nome (ex.: ${name.replace(/(\.[^.]+)$/, '-2$1')}).\nNão mover: o arquivo fica onde está.`),
+      buttons: verb === 'import' ? ['Manter os dois', 'Ficar só com o original'] : ['Manter os dois', 'Não mover'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+      ...(several ? { checkboxLabel: 'Fazer o mesmo para os próximos arquivos repetidos' } : {})
+    }
+    const r = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options)
+    const choice: DuplicateChoice = r.response === 0 ? 'both' : 'original'
+    if (several && r.checkboxChecked) remembered = choice
+    return choice
+  }
+}
+
+/** Old imports had a random suffix ("mapa-3f9a1c.png"), duplicates kept get "-2", "-3"…: all are the same name. */
+const sameNameRe = (base: string, ext: string): RegExp => new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:-[0-9a-f]{6}|-\\d{1,2})?${ext.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')
+
+/** A file of the Files with the same name (any folder; the destination folder first). */
+export async function findSameName(worldId: string, fileName: string, preferDir: string, except?: string): Promise<string | null> {
+  const ext = path.extname(fileName).toLowerCase()
+  const re = sameNameRe(fileName.slice(0, fileName.length - ext.length), ext)
+  const hits: string[] = []
+  await walkFiles(path.join(worldDir(worldId), 'assets'), (rel) => {
+    const full = `assets/${rel}`
+    if (full !== except && !rel.endsWith('.tmp') && re.test(path.posix.basename(rel))) hits.push(full)
+  })
+  if (hits.length === 0) return null
+  // the exact name before its "-2"/old-suffix variants, the destination folder before the others
+  const rank = (h: string): number => (path.posix.basename(h).toLowerCase() === fileName.toLowerCase() ? 0 : 2) + (path.posix.dirname(h) === preferDir ? 0 : 1)
+  return hits.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))[0]
+}
+
+async function sameContent(a: string, b: string): Promise<boolean> {
+  const [sa, sb] = await Promise.all([fs.stat(a), fs.stat(b)])
+  if (sa.size !== sb.size) return false
+  if (sa.size > 200 * 1024 * 1024) return false
+  const hash = async (f: string): Promise<string> => createHash('sha1').update(await fs.readFile(f)).digest('hex')
+  return (await hash(a)) === (await hash(b))
+}
+
+/** A free name in a folder: "mapa.png", then "mapa-2.png", "mapa-3.png"… */
+export async function freeName(dir: string, base: string, ext: string): Promise<string> {
+  for (let n = 1; n < 1000; n++) {
+    const name = n === 1 ? `${base}${ext}` : `${base}-${n}${ext}`
+    try {
+      await fs.access(path.join(dir, name))
+    } catch {
+      return name
+    }
+  }
+  return `${base}-${randomBytes(3).toString('hex')}${ext}`
+}
+
 /**
  * Copies a file into <world>/assets/<subdir>/ and returns its relative (posix) path.
  * subdir is relative to assets/ ('' for the root) and may be nested ('maps/regioes').
+ * When the Files already have a file with that name, `ask` decides: keep both, or use the original
+ * (its path is returned and nothing is copied). `ask: null` always keeps both (internal copies).
  */
-export async function importAssetFile(worldId: string, srcAbs: string, subdir: string): Promise<string> {
+export async function importAssetFile(worldId: string, srcAbs: string, subdir: string, opts: { ask?: DuplicateAsker | null } = {}): Promise<string> {
+  return (await importAsset(worldId, srcAbs, subdir, opts)).path
+}
+
+/** importAssetFile, also telling whether the original was reused instead of copying. */
+export async function importAsset(worldId: string, srcAbs: string, subdir: string, opts: { ask?: DuplicateAsker | null } = {}): Promise<{ path: string; reused: boolean }> {
   const stat = await fs.stat(srcAbs)
   if (!stat.isFile()) throw new UserError('O item selecionado não é um arquivo.')
   const ext = path.extname(srcAbs).toLowerCase()
@@ -85,11 +171,20 @@ export async function importAssetFile(worldId: string, srcAbs: string, subdir: s
   } else if (!ALLOWED_ASSET_EXT.has(ext)) {
     throw new UserError(`Tipo de arquivo não suportado (${ext || 'sem extensão'}).`)
   }
-  const base = slugify(path.basename(srcAbs, path.extname(srcAbs)))
-  const fileName = `${base}-${randomBytes(3).toString('hex')}${ext}`
+  const base = slugify(path.basename(srcAbs, path.extname(srcAbs))) || 'arquivo'
   const destDir = path.join(worldDir(worldId), 'assets', subdir)
   if (subdir && !isInside(path.join(worldDir(worldId), 'assets'), destDir)) throw new UserError('Pasta de destino inválida.')
+  const relDir = subdir ? `assets/${subdir}` : 'assets'
+  const ask = opts.ask === undefined ? duplicateAsker(null, false) : opts.ask
+  if (ask) {
+    const existing = await findSameName(worldId, `${base}${ext}`, relDir)
+    if (existing) {
+      const identical = await sameContent(srcAbs, path.join(worldDir(worldId), existing)).catch(() => false)
+      if ((await ask({ name: `${base}${ext}`, existing, identical })) === 'original') return { path: existing, reused: true }
+    }
+  }
   await fs.mkdir(destDir, { recursive: true })
+  const fileName = await freeName(destDir, base, ext)
   const dest = path.join(destDir, fileName)
   const tmp = `${dest}.tmp`
   try {
@@ -99,7 +194,7 @@ export async function importAssetFile(worldId: string, srcAbs: string, subdir: s
     await fs.rm(tmp, { force: true }).catch(() => undefined)
     throw e
   }
-  return subdir ? `assets/${subdir}/${fileName}` : `assets/${fileName}`
+  return { path: `${relDir}/${fileName}`, reused: false }
 }
 
 /* ------------------------------------------------------------------ */

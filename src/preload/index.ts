@@ -160,7 +160,8 @@ const api: Api = {
     createFolder: (w, parent, name) => call(IPC.filesCreateFolder, w, parent, name),
     delete: (w, paths) => call(IPC.filesDelete, w, paths),
     reveal: (w, p) => call(IPC.filesReveal, w, p),
-    open: (w, p) => call(IPC.filesOpen, w, p)
+    open: (w, p) => call(IPC.filesOpen, w, p),
+    move: (w, paths, folder) => call(IPC.filesMove, w, paths, folder)
   }
 }
 

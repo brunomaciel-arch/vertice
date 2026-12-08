@@ -1,5 +1,5 @@
 import { normalizeFraming } from './image-framing'
-import type { FogOp, InitiativeEntry, Soundboard, SoundTrack, TokenBar, VttDrawing, VttLight, VttObjectIcon, VttPortrait, VttScene, VttTemplate, VttTemplateKind, VttToken, VttView, VttWall } from './types'
+import type { FogOp, InitiativeEntry, Soundboard, SoundTrack, TheaterLayout, TokenBar, VttDrawing, VttLight, VttObjectIcon, VttPortrait, VttScene, VttTemplate, VttTemplateKind, VttToken, VttView, VttWall } from './types'
 
 /* Shape of VTT files on disk. Shared by main (validation before writing) and renderer. */
 
@@ -105,6 +105,45 @@ function view(v: unknown): VttView | undefined {
   return Object.values(r).every(Number.isFinite) ? r : undefined
 }
 
+export const MAX_LAYOUTS = 30
+
+export function newLayout(name: string): TheaterLayout {
+  return { id: uid(), name, fit: 'cover', portraits: [], caption: '' }
+}
+
+function portrait(p: Record<string, unknown>): VttPortrait {
+  const f = normalizeFraming(p.framing)
+  const e = optId(p.entityId)
+  const img = asset(p.imagePath)
+  return { id: id(p.id), name: str(p.name, 80) || 'Retrato', ...(e ? { entityId: e } : {}), ...(img ? { imagePath: img } : {}), ...(f ? { framing: f } : {}), ...(p.hidden === true ? { hidden: true } : {}) }
+}
+
+function layout(l: Record<string, unknown>, i: number): TheaterLayout {
+  const portraits = arr(l.portraits, 12).map(portrait)
+  const spotlightId = optId(l.spotlightId)
+  const bg = asset(l.backgroundPath)
+  const f = normalizeFraming(l.framing)
+  return {
+    id: id(l.id),
+    name: str(l.name, 60).trim() || `Quadro ${i + 1}`,
+    ...(bg ? { backgroundPath: bg } : {}),
+    ...(f ? { framing: f } : {}),
+    fit: l.fit === 'contain' ? 'contain' : 'cover',
+    portraits,
+    ...(spotlightId && portraits.some((p) => p.id === spotlightId) ? { spotlightId } : {}),
+    caption: str(l.caption, 2000)
+  }
+}
+
+/** The "quadro" the GM is working on. */
+export const activeLayout = (s: VttScene): TheaterLayout => s.theater.layouts.find((l) => l.id === s.theater.activeLayoutId) ?? s.theater.layouts[0]
+
+/** Changes one "quadro" (the active one by default). */
+export function withLayout(s: VttScene, fn: (l: TheaterLayout) => TheaterLayout, layoutId?: string): VttScene {
+  const target = layoutId ?? activeLayout(s).id
+  return { ...s, theater: { ...s.theater, layouts: s.theater.layouts.map((l) => (l.id === target ? fn(l) : l)) } }
+}
+
 export function normalizeScene(raw: unknown, sceneId: string): VttScene {
   const r = obj(raw)
   const now = new Date().toISOString()
@@ -120,12 +159,15 @@ export function normalizeScene(raw: unknown, sceneId: string): VttScene {
     if (seen.has(t.id)) t.id = uid()
     seen.add(t.id)
   }
-  const portraits: VttPortrait[] = arr(th.portraits, 12).map((p) => {
-    const f = normalizeFraming(p.framing)
-    const e = optId(p.entityId)
-    const img = asset(p.imagePath)
-    return { id: id(p.id), name: str(p.name, 80) || 'Retrato', ...(e ? { entityId: e } : {}), ...(img ? { imagePath: img } : {}), ...(f ? { framing: f } : {}) }
-  })
+  // scenes saved before 1.4 had one stage: it becomes the first "quadro"
+  const layouts = (Array.isArray(th.layouts) ? arr(th.layouts, MAX_LAYOUTS) : [{ ...th, name: 'Quadro 1' }]).map(layout)
+  const seenLayouts = new Set<string>()
+  for (const l of layouts) {
+    if (seenLayouts.has(l.id)) l.id = uid()
+    seenLayouts.add(l.id)
+  }
+  if (layouts.length === 0) layouts.push(newLayout('Quadro 1'))
+  const activeLayoutId = typeof th.activeLayoutId === 'string' && layouts.some((l) => l.id === th.activeLayoutId) ? th.activeLayoutId : layouts[0].id
   const entries: InitiativeEntry[] = arr(ini.entries, 100).map((e) => {
     const t = optId(e.tokenId)
     const en = optId(e.entityId)
@@ -153,8 +195,6 @@ export function normalizeScene(raw: unknown, sceneId: string): VttScene {
   // attachments to tokens that no longer exist become free lights
   const tokenIds = new Set(tokens.map((t) => t.id))
   for (const l of lights) if (l.tokenId && !tokenIds.has(l.tokenId)) delete l.tokenId
-  const spotlightId = optId(th.spotlightId)
-  const bg = asset(th.backgroundPath)
   const pv = view(r.playersView)
   return {
     schemaVersion: 1,
@@ -190,7 +230,7 @@ export function normalizeScene(raw: unknown, sceneId: string): VttScene {
         .filter((o): o is FogOp => o !== null)
     },
     lighting: { enabled: lighting.enabled === true, darkness: num(lighting.darkness, 0.85, 0, 1) },
-    theater: { ...(bg ? { backgroundPath: bg } : {}), portraits, ...(spotlightId && portraits.some((p) => p.id === spotlightId) ? { spotlightId } : {}), caption: str(th.caption, 2000) },
+    theater: { layouts, activeLayoutId },
     initiative: { round: Math.round(num(ini.round, 1, 1, 9999)), turn: Math.round(num(ini.turn, 0, 0, 99)), entries, visible: ini.visible !== false, formula: str(ini.formula, 200).trim() || '1d20 + @{Iniciativa}' },
     ...(pv ? { playersView: pv } : {}),
     createdAt: typeof r.createdAt === 'string' ? r.createdAt : now,

@@ -3,6 +3,27 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões seguem
 [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.4.0] — 2026-12-08
+
+### Mesa virtual — Teatro da Mente
+- **Enquadrar o cenário**: arrastar move e a roda do mouse aproxima; os jogadores veem o mesmo recorte. Opções
+  "Preencher a tela" / "Imagem inteira" e "Reenquadrar".
+- **Quadros**: uma cena de Teatro pode ter vários quadros (cenário, retratos e legenda próprios), com criar,
+  renomear, reordenar, duplicar e excluir. Cenas antigas viram o "Quadro 1".
+- **Retratos ocultos**: o retrato fica no palco para o mestre e some para os jogadores até ser revelado.
+
+### Janela dos jogadores
+- Com "Seguir minha tela" (antes "Seguir minha câmera") desligado, os jogadores **não mudam** quando o mestre abre
+  outra cena, troca entre Tático e Teatro ou muda de quadro: só com **"Mostrar aos jogadores"** (barra e
+  "Cena → Visão dos jogadores", que mostra o que eles estão vendo). A cena com os jogadores fica marcada na lista.
+  Pings, réguas e traçados só chegam a eles quando o mestre está na mesma cena. Ligado, eles acompanham tudo.
+
+### Arquivos
+- **Arquivo com o mesmo nome**: toda importação avisa e deixa escolher entre manter os dois ou ficar só com o
+  original (que passa a ser usado). Arquivos novos mantêm o nome original.
+- **Mover arquivos entre pastas**: botão "Mover para outra pasta…" e arrastar para pastas/caminho; todas as
+  referências do mundo são atualizadas.
+
 ## [1.3.0] — 2026-12-07
 
 ### Mesa virtual

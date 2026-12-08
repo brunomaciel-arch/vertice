@@ -65,11 +65,14 @@ export function resolveScene(scene: VttScene): VttScene {
     tokens: scene.tokens.map((t) => resolveToken(t, map)),
     theater: {
       ...scene.theater,
-      portraits: scene.theater.portraits.map((p) => {
-        const e = p.entityId ? map.get(p.entityId) : undefined
-        if (!e) return p
-        return { ...p, name: e.name, ...(p.imagePath ? {} : e.avatarAssetPath ? { imagePath: e.avatarAssetPath, framing: e.avatarFraming ?? null } : {}) }
-      })
+      layouts: scene.theater.layouts.map((l) => ({
+        ...l,
+        portraits: l.portraits.map((p) => {
+          const e = p.entityId ? map.get(p.entityId) : undefined
+          if (!e) return p
+          return { ...p, name: e.name, ...(p.imagePath ? {} : e.avatarAssetPath ? { imagePath: e.avatarAssetPath, framing: e.avatarFraming ?? null } : {}) }
+        })
+      }))
     },
     initiative: {
       ...scene.initiative,

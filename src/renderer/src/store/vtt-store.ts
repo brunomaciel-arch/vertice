@@ -1,6 +1,6 @@
 import { toast } from 'sonner'
 import { create } from 'zustand'
-import type { Soundboard, TableEntryKind, VttScene, VttSceneMeta, VttTemplateKind } from '@shared/types'
+import type { PlayersLive, Soundboard, TableEntryKind, VttScene, VttSceneMeta, VttTemplateKind } from '@shared/types'
 import { sceneMeta } from '@shared/vtt-model'
 import { saveQueue } from '@renderer/lib/save-queue'
 
@@ -34,6 +34,11 @@ function writePref(key: string, on: boolean): void {
   }
 }
 
+/** Scene, mode and quadro of a scene as the GM has it open now. */
+export const liveOf = (sc: VttScene): PlayersLive => ({ sceneId: sc.id, mode: sc.mode, ...(sc.mode === 'theater' ? { layoutId: sc.theater.activeLayoutId } : {}) })
+
+export const sameLive = (a: PlayersLive | null, b: PlayersLive | null): boolean => !!a && !!b && a.sceneId === b.sceneId && a.mode === b.mode && (a.mode !== 'theater' || a.layoutId === b.layoutId)
+
 export const NO_SELECTION: VttSelection = { tokens: [], walls: [], lights: [], fog: [], templates: [], drawings: [] }
 
 export const selectionSize = (s: VttSelection): number => s.tokens.length + s.walls.length + s.lights.length + s.fog.length + s.templates.length + s.drawings.length
@@ -60,8 +65,14 @@ interface VttState {
   setDrawBrush: (p: Partial<VttState['drawBrush']>) => void
   /** Players window */
   playersOpen: boolean
+  /** "Seguir minha tela": the players follow the GM's scene, mode, quadro and camera. */
   followCamera: boolean
   blackout: boolean
+  /** What the players see when not following (scene, mode and quadro), and the last copy of that scene. */
+  live: PlayersLive | null
+  liveScene: VttScene | null
+  /** "Mostrar aos jogadores": the scene, mode and quadro open now become what the players see. */
+  showToPlayers: () => void
   /** "Smart ruler": dragging a token shows the distance it travels (a per-computer preference). */
   measureOnDrag: boolean
   setMeasureOnDrag: (on: boolean) => void
@@ -145,6 +156,13 @@ export const useVtt = create<VttState>()((set, get) => {
     playersOpen: false,
     followCamera: true,
     blackout: false,
+    live: null,
+    liveScene: null,
+    showToPlayers: () => {
+      const sc = get().scene
+      if (!sc) return
+      set({ live: liveOf(sc), liveScene: sc })
+    },
     measureOnDrag: readPref('vertice.vtt.measureOnDrag', true),
     setMeasureOnDrag: (on) => {
       writePref('vertice.vtt.measureOnDrag', on)
@@ -171,7 +189,7 @@ export const useVtt = create<VttState>()((set, get) => {
       if (get().worldId === worldId) set({ index: index ?? [], indexLoaded: true })
       void window.api.vtt.isPlayersOpen().then((open) => get().worldId === worldId && set({ playersOpen: open }))
     },
-    reset: () => set({ worldId: null, index: [], indexLoaded: false, activeSceneId: null, scene: null, past: [], future: [], selection: NO_SELECTION, soundLoaded: false, blackout: false }),
+    reset: () => set({ worldId: null, index: [], indexLoaded: false, activeSceneId: null, scene: null, past: [], future: [], selection: NO_SELECTION, soundLoaded: false, blackout: false, live: null, liveScene: null }),
 
     createScene: async (input) => {
       const worldId = get().worldId
@@ -240,7 +258,9 @@ export const useVtt = create<VttState>()((set, get) => {
       if (!ok) return
       set((s) => ({
         index: s.index.filter((m) => m.id !== id),
-        ...(s.activeSceneId === id ? { activeSceneId: null, scene: null, past: [], future: [], selection: NO_SELECTION } : {})
+        ...(s.activeSceneId === id ? { activeSceneId: null, scene: null, past: [], future: [], selection: NO_SELECTION } : {}),
+        // the players were looking at it: their window goes dark until the GM shows another scene
+        ...(s.live?.sceneId === id ? { live: null, liveScene: null } : {})
       }))
     },
 

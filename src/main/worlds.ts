@@ -114,7 +114,7 @@ export async function createWorld(input: WorldInput): Promise<WorldMeta> {
     if (input.coverToken) {
       const src = resolvePick(input.coverToken)
       if (!src) throw new UserError('A imagem escolhida expirou. Selecione-a novamente.')
-      meta.coverAssetPath = await importAssetFile(id, src, 'covers')
+      meta.coverAssetPath = await importAssetFile(id, src, 'covers', { ask: null })
       meta.coverFraming = normalizeFraming(input.coverFraming)
     }
     await writeJsonAtomic(path.join(dir, 'entities.json'), { schemaVersion: 1, entities: [] })
@@ -134,7 +134,7 @@ export async function updateWorld(id: string, input: WorldInput): Promise<WorldM
   else if (input.coverToken) {
     const src = resolvePick(input.coverToken)
     if (!src) throw new UserError('A imagem escolhida expirou. Selecione-a novamente.')
-    newCover = await importAssetFile(id, src, 'covers')
+    newCover = await importAssetFile(id, src, 'covers', { ask: null })
   }
   else if (typeof input.coverFromAsset === 'string' && input.coverFromAsset) {
     let src: string
@@ -144,7 +144,7 @@ export async function updateWorld(id: string, input: WorldInput): Promise<WorldM
     } catch {
       throw new UserError('Essa imagem não está nos Arquivos deste mundo.')
     }
-    newCover = await importAssetFile(id, src, 'covers')
+    newCover = await importAssetFile(id, src, 'covers', { ask: null })
   }
   const previous: { cover: string | null } = { cover: null }
   const meta = await writeWorldMeta(id, (m) => {

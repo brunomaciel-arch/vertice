@@ -8,7 +8,7 @@ import { createFlow, deleteFlow, flowIndex, patchFlowMeta, readFlow, saveFolders
 import { exportWorld, importWorld } from './backup'
 import { exportMarkdown } from './docs'
 import { createEntity, deleteEntity, listEntities, readEntityBody, updateEntity, writeEntityBody } from './entities'
-import { createFolder, deleteFiles, importPaths, listFiles, openFile, pickAndImport, pickAndImportAudio, pickAndImportImage, revealFile } from './files'
+import { createFolder, deleteFiles, importPaths, listFiles, moveFiles, openFile, pickAndImport, pickAndImportAudio, pickAndImportImage, revealFile } from './files'
 import {
   convertIdeaToEntity,
   createJournal,
@@ -169,9 +169,9 @@ export function registerIpc(): void {
 
   handle(IPC.filesList, (_e, w: unknown) => listFiles(str(w, 'mundo')))
   handle(IPC.filesPickImport, (e, w: unknown, folder: unknown) => pickAndImport(windowOf(e), str(w, 'mundo'), str(folder, 'pasta')))
-  handle(IPC.filesImportPaths, (_e, w: unknown, folder: unknown, paths: unknown) => {
+  handle(IPC.filesImportPaths, (e, w: unknown, folder: unknown, paths: unknown) => {
     if (!Array.isArray(paths) || !paths.every((p) => typeof p === 'string')) throw new UserError('Lista de arquivos inválida.')
-    return importPaths(str(w, 'mundo'), str(folder, 'pasta'), paths)
+    return importPaths(str(w, 'mundo'), str(folder, 'pasta'), paths, windowOf(e))
   })
   handle(IPC.filesCreateFolder, (_e, w: unknown, parent: unknown, name: unknown) =>
     createFolder(str(w, 'mundo'), str(parent, 'pasta'), str(name, 'nome'))
@@ -236,4 +236,8 @@ export function registerIpc(): void {
 
   handle(IPC.filesReveal, (_e, w: unknown, p: unknown) => revealFile(str(w, 'mundo'), str(p, 'caminho')))
   handle(IPC.filesOpen, (_e, w: unknown, p: unknown) => openFile(str(w, 'mundo'), str(p, 'caminho')))
+  handle(IPC.filesMove, (e, w: unknown, paths: unknown, folder: unknown) => {
+    if (!Array.isArray(paths) || !paths.every((p) => typeof p === 'string')) throw new UserError('Lista de arquivos inválida.')
+    return moveFiles(windowOf(e), str(w, 'mundo'), paths, str(folder, 'pasta'))
+  })
 }

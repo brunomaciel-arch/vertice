@@ -1,5 +1,7 @@
 import { forwardRef, memo, useEffect, useMemo, useRef } from 'react'
-import type { FogOp, TrailStroke, VttDrawing, VttScene, VttTemplate, VttToken } from '@shared/types'
+import type { FogOp, ImageFraming, TrailStroke, VttDrawing, VttScene, VttTemplate, VttToken } from '@shared/types'
+import { activeLayout } from '@shared/vtt-model'
+import { EyeOff } from 'lucide-react'
 import { framedImgStyle } from '@renderer/lib/framing'
 import { hexAt, hexCenter, hexHeight, lightPosition, visibilityPolygon } from '@renderer/lib/vtt-geometry'
 import { assetUrl, cn } from '@renderer/lib/utils'
@@ -591,30 +593,79 @@ export const VttStage = forwardRef<HTMLDivElement, Props & React.HTMLAttributes<
 })
 
 /** Theater of the mind: backdrop + portraits + caption. */
+const clampPct = (v: number): number => Math.min(100, Math.max(0, v))
+
 export function TheaterStage({
   worldId,
   scene,
   viewer: role,
   onPortraitClick,
+  onFrame,
   className
 }: {
   worldId: string
   scene: VttScene
   viewer: 'gm' | 'players'
   onPortraitClick?: (id: string) => void
+  /** GM only: dragging the backdrop pans it, the wheel zooms it (the framing is part of the scene). */
+  onFrame?: (f: ImageFraming, done: boolean) => void
   className?: string
 }): JSX.Element {
-  const th = scene.theater
+  const th = activeLayout(scene)
+  const portraits = role === 'gm' ? th.portraits : th.portraits.filter((p) => !p.hidden)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const imgRef = useRef<HTMLImageElement>(null)
+  const drag = useRef<{ x: number; y: number; f: ImageFraming; id: number } | null>(null)
+  const frame: ImageFraming = th.framing ?? { zoom: 1, focusX: 50, focusY: 50 }
+
+  /** How many screen pixels of backdrop can scroll past the stage, per axis (at least a little, so it still moves). */
+  const overflow = (zoom: number): [number, number] => {
+    const box = boxRef.current
+    const img = imgRef.current
+    if (!box || !img || !img.naturalWidth) return [400, 300]
+    const w = box.clientWidth
+    const h = box.clientHeight
+    const fit = th.fit === 'contain' ? Math.min(w / img.naturalWidth, h / img.naturalHeight) : Math.max(w / img.naturalWidth, h / img.naturalHeight)
+    return [Math.max(60, img.naturalWidth * fit * zoom - w), Math.max(60, img.naturalHeight * fit * zoom - h)]
+  }
+
   return (
-    <div className={cn('relative h-full w-full overflow-hidden bg-[#07080c]', className)}>
+    <div
+      ref={boxRef}
+      data-theater-stage
+      className={cn('relative h-full w-full overflow-hidden bg-[#07080c]', onFrame && th.backgroundPath && 'cursor-grab active:cursor-grabbing', className)}
+      onPointerDown={(e) => {
+        if (!onFrame || !th.backgroundPath || e.button !== 0) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        drag.current = { x: e.clientX, y: e.clientY, f: frame, id: e.pointerId }
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current
+        if (!d || !onFrame) return
+        const [ox, oy] = overflow(d.f.zoom)
+        onFrame({ zoom: d.f.zoom, focusX: clampPct(d.f.focusX - ((e.clientX - d.x) / ox) * 100), focusY: clampPct(d.f.focusY - ((e.clientY - d.y) / oy) * 100) }, false)
+      }}
+      onPointerUp={() => {
+        if (drag.current && onFrame) onFrame(th.framing ?? frame, true)
+        drag.current = null
+      }}
+      onPointerCancel={() => {
+        drag.current = null
+      }}
+      onWheel={(e) => {
+        if (!onFrame || !th.backgroundPath) return
+        const zoom = Math.min(5, Math.max(1, frame.zoom * Math.exp(-e.deltaY * 0.0015)))
+        onFrame({ ...frame, zoom: Math.round(zoom * 100) / 100 }, false)
+      }}
+    >
       {th.backgroundPath ? (
-        <img src={assetUrl(worldId, th.backgroundPath)} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
+        <img ref={imgRef} src={assetUrl(worldId, th.backgroundPath)} alt="" draggable={false} data-theater-backdrop className="pointer-events-none absolute inset-0 h-full w-full select-none" style={framedImgStyle(th.framing, th.fit)} />
       ) : (
         role === 'gm' && <p className="absolute inset-0 flex items-center justify-center text-sm text-white/50">Escolha um cenário no painel "Cena" e arraste personagens da lista para o palco.</p>
       )}
-      <div className="absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
-      <div className="absolute inset-x-0 bottom-[12%] flex items-end justify-center gap-[2%] px-[4%]">
-        {th.portraits.map((p) => {
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2/3 bg-gradient-to-t from-black/85 via-black/40 to-transparent" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-[12%] flex items-end justify-center gap-[2%] px-[4%]">
+        {portraits.map((p) => {
           const spot = th.spotlightId === p.id
           const dim = !!th.spotlightId && !spot
           return (
@@ -622,18 +673,26 @@ export function TheaterStage({
               key={p.id}
               type="button"
               data-portrait={p.id}
+              data-hidden={p.hidden ? 'true' : undefined}
               disabled={role !== 'gm'}
+              title={role === 'gm' ? (p.hidden ? `${p.name} (oculto dos jogadores) · clique para destacar` : 'Clique para destacar') : undefined}
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={() => onPortraitClick?.(p.id)}
-              className={cn('flex flex-col items-center gap-2 transition-all duration-300', dim && 'scale-90 opacity-50 grayscale-[40%]', spot && 'scale-110')}
-              style={{ width: `${Math.min(22, 80 / Math.max(1, th.portraits.length))}%` }}
+              className={cn('pointer-events-auto relative flex flex-col items-center gap-2 transition-all duration-300', dim && 'scale-90 opacity-50 grayscale-[40%]', spot && 'scale-110', p.hidden && 'opacity-40')}
+              style={{ width: `${Math.min(22, 80 / Math.max(1, portraits.length))}%` }}
             >
-              <div className={cn('aspect-[3/4] w-full overflow-hidden rounded-xl border-2 bg-black shadow-2xl', spot ? 'border-amber-300 shadow-amber-300/30' : 'border-white/30')}>
+              <div className={cn('aspect-[3/4] w-full overflow-hidden rounded-xl border-2 bg-black shadow-2xl', spot ? 'border-amber-300 shadow-amber-300/30' : 'border-white/30', p.hidden && 'border-dashed')}>
                 {p.imagePath ? (
                   <img src={assetUrl(worldId, p.imagePath)} alt={p.name} draggable={false} className="block" style={framedImgStyle(p.framing)} />
                 ) : (
                   <span className="flex h-full w-full items-center justify-center text-4xl font-bold text-white/60">{p.name.slice(0, 1)}</span>
                 )}
               </div>
+              {p.hidden && (
+                <span className="absolute right-1 top-1 rounded-full bg-black/80 p-1 text-white" aria-hidden="true">
+                  <EyeOff className="size-3.5" />
+                </span>
+              )}
               <span className={cn('rounded px-2 py-0.5 text-center font-display font-bold text-white', spot ? 'bg-amber-400/90 text-black' : 'bg-black/60')} style={{ fontSize: 'clamp(11px, 1.4vw, 22px)' }}>
                 {p.name}
               </span>
@@ -642,7 +701,7 @@ export function TheaterStage({
         })}
       </div>
       {th.caption && (
-        <p className="absolute inset-x-[8%] bottom-[3%] text-center font-display italic text-white/90" style={{ fontSize: 'clamp(12px, 1.6vw, 26px)', textShadow: '0 2px 6px rgba(0,0,0,0.9)' }}>
+        <p className="pointer-events-none absolute inset-x-[8%] bottom-[3%] text-center font-display italic text-white/90" style={{ fontSize: 'clamp(12px, 1.6vw, 26px)', textShadow: '0 2px 6px rgba(0,0,0,0.9)' }}>
           {th.caption}
         </p>
       )}

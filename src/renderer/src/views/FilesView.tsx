@@ -7,6 +7,7 @@ import {
   File as FileIcon,
   FileText,
   Folder,
+  FolderInput,
   FolderOpen,
   FolderPlus,
   Loader2,
@@ -24,8 +25,14 @@ import { Input } from '@renderer/components/ui/input'
 import { fold } from '@renderer/lib/entity-meta'
 import { assetUrl, cn, formatMb } from '@renderer/lib/utils'
 import { useApp } from '@renderer/store/app-store'
+import { saveQueue } from '@renderer/lib/save-queue'
 
 type Cell = { type: 'folder'; path: string } | { type: 'file'; file: AssetFile }
+
+const ASSET_DRAG = 'application/x-vertice-asset'
+/** Where the view was before a move reloaded the world (the view remounts). */
+let resume: { folder: string; selected: string | null } | null = null
+const folderLabel = (p: string): string => (p === 'assets' ? 'Raiz' : p.slice('assets/'.length))
 
 const CARD = 168
 const baseName = (p: string): string => p.slice(p.lastIndexOf('/') + 1)
@@ -50,9 +57,13 @@ export function FilesView(): JSX.Element | null {
 
   const [listing, setListing] = useState<AssetListing | null>(null)
   const [loading, setLoading] = useState(true)
-  const [folder, setFolder] = useState('assets')
+  const [folder, setFolder] = useState(() => resume?.folder ?? 'assets')
   const [query, setQuery] = useState('')
-  const [selectedPath, setSelectedPath] = useState<string | null>(null)
+  const [selectedPath, setSelectedPath] = useState<string | null>(() => resume?.selected ?? null)
+  const [moveOpen, setMoveOpen] = useState(false)
+  const [moveTarget, setMoveTarget] = useState('assets')
+  const [dropFolder, setDropFolder] = useState<string | null>(null)
+  const [moving, setMoving] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [importing, setImporting] = useState(false)
   const [folderDialog, setFolderDialog] = useState(false)
@@ -73,8 +84,63 @@ export function FilesView(): JSX.Element | null {
   }, [worldId])
 
   useEffect(() => {
+    resume = null
     void load()
   }, [load])
+
+  /** Moves files to a folder; references in pages, sheets and scenes follow (the world reloads when any changed). */
+  async function moveTo(paths: string[], target: string, fromPanel = false): Promise<void> {
+    if (!worldId || paths.length === 0) return
+    setMoving(true)
+    try {
+      await saveQueue.flushAll()
+      const r = await window.api.files.move(worldId, paths, target)
+      setMoveOpen(false)
+      if (r.moved.length === 0) {
+        if (r.skipped > 0) toast.info('Nada foi movido.')
+        return
+      }
+      toast.success(r.moved.length === 1 ? `Movido para ${folderLabel(target)}.` : `${r.moved.length} arquivos movidos para ${folderLabel(target)}.`, {
+        description: r.updatedFiles > 0 ? `Referências atualizadas em ${r.updatedFiles} registro(s) do mundo.` : 'Nenhum registro usava o arquivo.'
+      })
+      const followed = r.moved.find((m) => m.from === selectedPath)
+      const newSel = followed?.to ?? selectedPath
+      // moving the open file from its panel: go along to its new folder
+      const nextFolder = followed && fromPanel ? target : folder
+      if (r.updatedFiles > 0) {
+        resume = { folder: nextFolder, selected: newSel }
+        await useApp.getState().reloadWorld()
+        return
+      }
+      setFolder(nextFolder)
+      setSelectedPath(newSel)
+      await load()
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Não foi possível mover.')
+    } finally {
+      setMoving(false)
+    }
+  }
+
+  /** Folder cards and breadcrumbs accept files dragged from the grid. */
+  const dropProps = (target: string): React.HTMLAttributes<HTMLElement> => ({
+    onDragOver: (e) => {
+      if (!e.dataTransfer.types.includes(ASSET_DRAG)) return
+      e.preventDefault()
+      e.stopPropagation()
+      e.dataTransfer.dropEffect = 'move'
+      setDropFolder(target)
+    },
+    onDragLeave: () => setDropFolder((d) => (d === target ? null : d)),
+    onDrop: (e) => {
+      const p = e.dataTransfer.getData(ASSET_DRAG)
+      if (!p) return
+      e.preventDefault()
+      e.stopPropagation()
+      setDropFolder(null)
+      void moveTo([p], target)
+    }
+  })
 
   useEffect(() => {
     const el = gridRef.current
@@ -107,12 +173,13 @@ export function FilesView(): JSX.Element | null {
 
   const selected = listing?.files.find((f) => f.path === selectedPath) ?? null
 
-  async function importFiles(run: () => Promise<{ imported: string[]; skipped: number } | null>): Promise<void> {
+  async function importFiles(run: () => Promise<{ imported: string[]; skipped: number; kept?: number } | null>): Promise<void> {
     setImporting(true)
     try {
       const result = await run()
       if (!result) return
       if (result.imported.length > 0) toast.success(`${result.imported.length} arquivo(s) importado(s).`)
+      if (result.kept) toast.info(`${result.kept} arquivo(s) já existia(m): ficou só o original.`)
       if (result.skipped > 0) toast.warning(`${result.skipped} item(ns) ignorado(s): tipo não suportado ou não é um arquivo.`)
       await load()
       if (result.imported.length === 1) setSelectedPath(result.imported[0])
@@ -218,8 +285,9 @@ export function FilesView(): JSX.Element | null {
                     setFolder(path)
                     setQuery('')
                   }}
+                  {...dropProps(path)}
                   aria-current={i === crumbs.length - 1 ? 'page' : undefined}
-                  className={cn('rounded-sm px-1.5 py-0.5 hover:bg-accent', i === crumbs.length - 1 && 'font-semibold')}
+                  className={cn('rounded-sm px-1.5 py-0.5 hover:bg-accent', i === crumbs.length - 1 && 'font-semibold', dropFolder === path && 'bg-primary/20 ring-1 ring-primary')}
                 >
                   {i === 0 ? 'Raiz' : c}
                 </button>
@@ -270,8 +338,10 @@ export function FilesView(): JSX.Element | null {
                     cell.type === 'folder' ? (
                       <button
                         key={cell.path}
+                        data-folder={cell.path}
                         onClick={() => setFolder(cell.path)}
-                        className="flex h-40 flex-col items-center justify-center gap-2 rounded-lg border bg-card transition-colors hover:border-primary/60"
+                        {...dropProps(cell.path)}
+                        className={cn('flex h-40 flex-col items-center justify-center gap-2 rounded-lg border bg-card transition-colors hover:border-primary/60', dropFolder === cell.path && 'border-primary bg-primary/10 ring-2 ring-primary')}
                       >
                         <Folder className="size-10 text-primary" />
                         <span className="max-w-full truncate px-2 text-sm font-medium">{baseName(cell.path)}</span>
@@ -279,6 +349,14 @@ export function FilesView(): JSX.Element | null {
                     ) : (
                       <button
                         key={cell.file.path}
+                        data-file={cell.file.path}
+                        draggable
+                        title="Arraste para uma pasta (ou para o caminho no topo) para mover"
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData(ASSET_DRAG, cell.file.path)
+                          e.dataTransfer.effectAllowed = 'move'
+                        }}
+                        onDragEnd={() => setDropFolder(null)}
                         onClick={() => setSelectedPath(cell.file.path)}
                         aria-pressed={cell.file.path === selectedPath}
                         className={cn(
@@ -342,6 +420,17 @@ export function FilesView(): JSX.Element | null {
                 <Button variant="outline" size="sm" onClick={() => void window.api.files.reveal(worldId, selected.path).catch((e: Error) => toast.error(e.message))}>
                   <FolderOpen /> Mostrar na pasta
                 </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={moving}
+                  onClick={() => {
+                    setMoveTarget(dirName(selected.path))
+                    setMoveOpen(true)
+                  }}
+                >
+                  <FolderInput /> Mover para outra pasta…
+                </Button>
                 <Button variant="outline" size="sm" onClick={() => askDeleteFile(selected)}>
                   <Trash2 /> Excluir
                 </Button>
@@ -358,6 +447,45 @@ export function FilesView(): JSX.Element | null {
           Solte para importar em {folder === 'assets' ? 'Raiz' : baseName(folder)}
         </div>
       )}
+
+      <Dialog open={moveOpen} onOpenChange={setMoveOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Mover "{selected ? baseName(selected.path) : ''}"</DialogTitle>
+            <DialogDescription>Escolha a pasta. Páginas, fichas, cenas e tudo o que usa este arquivo passam a apontar para o novo lugar.</DialogDescription>
+          </DialogHeader>
+          <div role="radiogroup" aria-label="Pasta de destino" className="grid max-h-72 gap-0.5 overflow-y-auto rounded-md border p-1">
+            {['assets', ...(listing?.folders ?? [])].map((f) => {
+              const here = selected ? dirName(selected.path) === f : false
+              const depth = f === 'assets' ? 0 : f.split('/').length - 1
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  role="radio"
+                  aria-checked={moveTarget === f}
+                  disabled={here}
+                  onClick={() => setMoveTarget(f)}
+                  className={cn('flex items-center gap-2 rounded px-2 py-1.5 text-left text-sm disabled:opacity-50', moveTarget === f ? 'bg-primary text-primary-foreground' : 'hover:bg-accent')}
+                  style={{ paddingLeft: 8 + depth * 16 }}
+                >
+                  <Folder className="size-4 shrink-0" />
+                  <span className="truncate">{f === 'assets' ? 'Raiz' : baseName(f)}</span>
+                  {here && <span className="ml-auto text-[11px]">(atual)</span>}
+                </button>
+              )
+            })}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setMoveOpen(false)}>
+              Cancelar
+            </Button>
+            <Button disabled={!selected || moving || dirName(selected.path) === moveTarget} onClick={() => selected && void moveTo([selected.path], moveTarget, true)}>
+              {moving ? <Loader2 className="animate-spin" /> : <FolderInput />} Mover
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={folderDialog} onOpenChange={setFolderDialog}>
         <DialogContent className="max-w-md">

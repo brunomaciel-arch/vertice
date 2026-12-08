@@ -148,8 +148,9 @@ export async function indexSheet(worldId: string, doc: SheetDoc): Promise<void> 
 
 /** VTT scene: names of tokens and portraits, caption; tokens and portraits of Wiki entities link the scene to them. */
 function vttContent(scene: VttScene): { text: string; linked: string[] } {
-  const parts = [scene.name, scene.theater.caption, ...scene.tokens.map((t) => t.name), ...scene.theater.portraits.map((p) => p.name)]
-  const linked = [...scene.tokens.map((t) => t.entityId), ...scene.theater.portraits.map((p) => p.entityId)].filter((x): x is string => !!x)
+  const portraits = scene.theater.layouts.flatMap((l) => l.portraits)
+  const parts = [scene.name, ...scene.theater.layouts.flatMap((l) => [l.name, l.caption]), ...scene.tokens.map((t) => t.name), ...portraits.map((p) => p.name)]
+  const linked = [...scene.tokens.map((t) => t.entityId), ...portraits.map((p) => p.entityId)].filter((x): x is string => !!x)
   return { text: parts.filter(Boolean).join('\n'), linked: [...new Set(linked)] }
 }
 

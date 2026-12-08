@@ -13,6 +13,7 @@ import { useTable } from '@renderer/store/table-store'
 import { useWorld } from '@renderer/store/world-store'
 import { TheaterStage, VttStage, type Camera, type Ping } from './VttStage'
 import { SelectionPopup } from './SelectionPopup'
+import { activeLayout, withLayout } from '@shared/vtt-model'
 
 export const ENTITY_DRAG_TYPE = 'application/x-vertice-entity'
 const MIN_Z = 0.03
@@ -907,8 +908,8 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
     const entity = useWorld.getState().entities.find((x) => x.id === entityId)
     if (!entity) return
     if (scene.mode === 'theater') {
-      if (scene.theater.portraits.some((p) => p.entityId === entityId)) return
-      v().mutate((s) => ({ ...s, theater: { ...s.theater, portraits: [...s.theater.portraits, { id: uid(), entityId, name: entity.name }].slice(0, 12) } }))
+      if (activeLayout(scene).portraits.some((p) => p.entityId === entityId)) return
+      v().mutate((s) => withLayout(s, (l) => ({ ...l, portraits: [...l.portraits, { id: uid(), entityId, name: entity.name }].slice(0, 12) })))
       return
     }
     const [wx, wy] = toWorld(e.clientX, e.clientY)
@@ -935,7 +936,8 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
           worldId={worldId}
           scene={shown}
           viewer="gm"
-          onPortraitClick={(id) => v().mutate((s) => ({ ...s, theater: { ...s.theater, spotlightId: s.theater.spotlightId === id ? undefined : id } }))}
+          onPortraitClick={(id) => v().mutate((s) => withLayout(s, (l) => ({ ...l, spotlightId: l.spotlightId === id ? undefined : id })))}
+          onFrame={(f) => v().mutate((s) => withLayout(s, (l) => ({ ...l, framing: f.zoom === 1 && f.focusX === 50 && f.focusY === 50 ? null : f })), `frame:${activeLayout(scene).id}`)}
         />
       </div>
     )
