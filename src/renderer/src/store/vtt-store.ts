@@ -53,6 +53,8 @@ interface VttState {
   past: VttScene[]
   future: VttScene[]
   selection: VttSelection
+  /** The configuration card of the selection is open (only a right click on something opens it). */
+  popupOpen: boolean
   tool: VttTool
   fogBrush: { mode: 'reveal' | 'hide'; shape: 'brush' | 'rect'; radius: number }
   /** Area-of-effect tool: shape and colour of the next template. */
@@ -100,6 +102,7 @@ interface VttState {
   redo: () => void
   /** Missing kinds are treated as empty. */
   select: (sel: Partial<VttSelection>) => void
+  setPopup: (open: boolean) => void
   setTool: (tool: VttTool) => void
   setFogBrush: (p: Partial<VttState['fogBrush']>) => void
   setPlayers: (p: Partial<Pick<VttState, 'playersOpen' | 'followCamera' | 'blackout'>>) => void
@@ -145,6 +148,7 @@ export const useVtt = create<VttState>()((set, get) => {
     past: [],
     future: [],
     selection: NO_SELECTION,
+    popupOpen: false,
     tool: 'select',
     fogBrush: { mode: 'reveal', shape: 'brush', radius: 60 },
     aoeBrush: { kind: 'burst', color: '#ef476f' },
@@ -293,6 +297,7 @@ export const useVtt = create<VttState>()((set, get) => {
       save()
     },
     select: (sel) => set({ selection: { tokens: sel.tokens ?? [], walls: sel.walls ?? [], lights: sel.lights ?? [], fog: sel.fog ?? [], templates: sel.templates ?? [], drawings: sel.drawings ?? [] } }),
+    setPopup: (open) => set({ popupOpen: open && selectionSize(get().selection) > 0 }),
     setTool: (tool) => set({ tool }),
     setFogBrush: (p) => set((s) => ({ fogBrush: { ...s.fogBrush, ...p } })),
     setPlayers: (p) => set(p),
@@ -314,3 +319,7 @@ export const useVtt = create<VttState>()((set, get) => {
   }
 })
 
+// nothing selected (deleted, undone, another scene...): the card closes, so the next left click does not reopen it
+useVtt.subscribe((s) => {
+  if (s.popupOpen && selectionSize(s.selection) === 0) useVtt.setState({ popupOpen: false })
+})

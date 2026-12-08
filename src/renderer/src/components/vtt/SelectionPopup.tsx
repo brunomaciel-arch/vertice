@@ -1,9 +1,9 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import type { VttScene, VttToken } from '@shared/types'
 import { templateOrigin, templateReach } from '@renderer/lib/vtt-shapes'
 import { cn } from '@renderer/lib/utils'
-import { NO_SELECTION, selectionSize, useVtt, type VttSelection } from '@renderer/store/vtt-store'
+import { selectionSize, useVtt, type VttSelection } from '@renderer/store/vtt-store'
 import type { Camera } from './VttStage'
 import { DrawingPanel, FogPanel, LightPanel, SelectionPanel, TemplatePanel, TokenPanel, WallPanel } from './panels'
 
@@ -116,10 +116,25 @@ function title(scene: VttScene, sel: VttSelection): string {
 
 export function SelectionPopup({ scene, shown, cam, size, hidden, onOpenEntity }: { scene: VttScene; shown: VttScene; cam: Camera; size: { w: number; h: number }; hidden: boolean; onOpenEntity: (id: string) => void }): JSX.Element | null {
   const selection = useVtt((s) => s.selection)
+  const open = useVtt((s) => s.popupOpen)
   const tableOpen = useVtt((s) => s.tablePanel.open)
   const ref = useRef<HTMLDivElement>(null)
   const [height, setHeight] = useState(240)
-  const n = selectionSize(selection)
+  const n = selectionSize(selection) * (open ? 1 : 0)
+
+  // a press anywhere else outside the card closes it (not inside a dialog or menu opened from it)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent): void => {
+      const t = e.target as Element | null
+      // presses on the map are handled by the map (dragging the card's item keeps it open)
+      if (!t || ref.current?.contains(t) || t.closest('[role=application][aria-label="Mesa virtual"]') || t.closest('[role=dialog], [role=alertdialog], [role=menu], [role=listbox], [data-radix-popper-content-wrapper]')) return
+      if (document.querySelector('[role=dialog], [role=alertdialog]')) return
+      useVtt.getState().setPopup(false)
+    }
+    document.addEventListener('pointerdown', onDown, true)
+    return () => document.removeEventListener('pointerdown', onDown, true)
+  }, [open])
 
   useLayoutEffect(() => {
     const el = ref.current
@@ -149,7 +164,7 @@ export function SelectionPopup({ scene, shown, cam, size, hidden, onOpenEntity }
       )}
       style={{ left, top, width: WIDTH, maxHeight: Math.max(160, size.h - 2 * MARGIN) }}
     >
-      <button type="button" aria-label="Fechar configuração" title="Fechar (Esc)" onClick={() => useVtt.getState().select(NO_SELECTION)} className="absolute right-1.5 top-1.5 z-10 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
+      <button type="button" aria-label="Fechar configuração" title="Fechar (Esc)" onClick={() => useVtt.getState().setPopup(false)} className="absolute right-1.5 top-1.5 z-10 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
         <X className="size-3.5" />
       </button>
       {body}

@@ -3,6 +3,15 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões seguem
 [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.5.1] — 2026-12-08
+
+### Mesa virtual
+- O cartão de configuração abre **só com o botão direito** sobre token, objeto, porta, parede, luz, área de efeito,
+  risco ou área de névoa (ferramenta Névoa). O clique esquerdo apenas seleciona e arrasta. O cartão fecha com
+  `Esc`, com o X ou clicando em qualquer lugar fora dele; a seleção continua (um segundo `Esc` a limpa).
+- Arrastar o próprio item do cartão aberto (token, objeto, luz, área de efeito, risco, parede, ou a alça de mira
+  da área) não fecha o cartão: ele some durante o arrasto e volta ao soltar, já na nova posição.
+
 ## [1.5.0] — 2026-12-08
 
 ### Atualizações automáticas

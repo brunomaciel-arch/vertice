@@ -54,13 +54,13 @@ type Moving = {
 }
 type Gesture =
   | { kind: 'pan'; sx: number; sy: number; cx: number; cy: number }
-  | ({ kind: 'move'; sx: number; sy: number; moved: boolean; key: string; collapse: Hit | null; lead: VttToken | null } & Moving)
+  | ({ kind: 'move'; sx: number; sy: number; moved: boolean; key: string; collapse: Hit | null; lead: VttToken | null; card?: boolean } & Moving)
   | { kind: 'box'; sx: number; sy: number; x0: number; y0: number; x1: number; y1: number; base: VttSelection; moved: boolean }
   | { kind: 'fog'; op: FogOp; sx: number; sy: number; moved: boolean; wx: number; wy: number; add: boolean }
   | { kind: 'ruler'; sx: number; sy: number; moved: boolean; started: boolean }
   | { kind: 'calibrate'; x0: number; y0: number; x1: number; y1: number }
   | { kind: 'aoe'; tpl: VttTemplate; sx: number; sy: number; moved: boolean }
-  | { kind: 'aim'; id: string }
+  | { kind: 'aim'; id: string; card?: boolean }
   | { kind: 'draw'; stroke: VttDrawing }
   | { kind: 'trail' }
 
@@ -101,6 +101,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
   const [panning, setPanning] = useState(false)
   /** Token under the pointer: set by the token's own pointerdown, read by the stage handler right after (bubbling). */
   const tokenHit = useRef<VttToken | null>(null)
+  const rightHit = useRef<VttToken | null>(null)
   const lastClick = useRef<{ id: string; n: number; t: number; x: number; y: number } | null>(null)
   const altDown = useRef(false)
   // the selection card hides while something is being dragged
@@ -355,7 +356,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
   const selectDown = (e: React.PointerEvent, wx: number, wy: number, token: VttToken | null): void => {
     const aim = handleAt(wx, wy)
     if (aim) {
-      gesture.current = { kind: 'aim', id: aim }
+      gesture.current = { kind: 'aim', id: aim, card: true }
       return
     }
     const hit = pick(wx, wy, token)
@@ -392,7 +393,8 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
     const key = `move:${[...moving.tokens, ...moving.lights, ...moving.walls, ...moving.templates, ...moving.drawings].map((x) => x.id).join(',')}`
     // pressing an already-selected item without dragging narrows the selection to it (on release)
     const lead = hit.kind === 'tokens' ? (scene.tokens.find((t) => t.id === hit.id) ?? null) : null
-    gesture.current = { kind: 'move', sx: e.clientX, sy: e.clientY, moved: false, key, collapse: has && !e.shiftKey && selectionSize(cur) > 1 ? hit : null, lead, ...moving }
+    // dragging what the open card is about keeps the card (hidden during the drag, back on release)
+    gesture.current = { kind: 'move', sx: e.clientX, sy: e.clientY, moved: false, key, collapse: has && !e.shiftKey && selectionSize(cur) > 1 ? hit : null, lead, card: has && !e.shiftKey, ...moving }
   }
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>): void => {
@@ -400,14 +402,26 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
     tokenHit.current = null
     // the camera moves only with the middle button, whatever the tool
     if (e.button === 1) {
+      v().setPopup(false)
       e.preventDefault()
       e.currentTarget.setPointerCapture(e.pointerId)
       gesture.current = { kind: 'pan', sx: e.clientX, sy: e.clientY, cx: camRef.current.x, cy: camRef.current.y }
       setPanning(true)
       return
     }
+    if (e.button === 2) {
+      rightHit.current = token
+      return
+    }
     if (e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
+    leftDown(e, token)
+    // any other press on the map closes the card
+    const g = gesture.current
+    if (v().popupOpen && !(g && (g.kind === 'move' || g.kind === 'aim') && g.card)) v().setPopup(false)
+  }
+
+  const leftDown = (e: React.PointerEvent<HTMLDivElement>, token: VttToken | null): void => {
     const [wx, wy] = toWorld(e.clientX, e.clientY)
     if (e.altKey || tool === 'ping') {
       if (token) ping(token.x, token.y)
@@ -686,6 +700,8 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
       return
     }
     if (g.kind === 'move') {
+      // a click (no drag) on the card's item counts as a click outside the card
+      if (!g.moved && g.card) v().setPopup(false)
       if (!g.moved) {
         if (g.collapse) v().select({ [g.collapse.kind]: [g.collapse.id] })
         return
@@ -753,6 +769,42 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
 
   /** Tokens only report themselves; the stage handler (which runs next) decides what the press means. */
   // stable: memoized tokens do not re-render when the canvas does
+  /** Right click: finishes a wall or ruler being drawn; otherwise opens the configuration card of what is under it. */
+  const onContextMenu = (e: React.MouseEvent<HTMLDivElement>): void => {
+    e.preventDefault()
+    const token = rightHit.current
+    rightHit.current = null
+    const s = v()
+    if (draftWall) {
+      s.setPopup(false)
+      finishWall()
+      return
+    }
+    if (rulerPath.current) {
+      s.setPopup(false)
+      finishRuler()
+      return
+    }
+    if (gesture.current) return
+    const [wx, wy] = toWorld(e.clientX, e.clientY)
+    if (s.tool === 'fog') {
+      const area = fogAt(scene.fog.ops, wx, wy)
+      if (area) {
+        if (!s.selection.fog.includes(area.id)) s.select({ fog: [area.id] })
+        s.setPopup(true)
+        return
+      }
+    }
+    const hit = pick(wx, wy, token)
+    if (!hit) {
+      s.setPopup(false)
+      return
+    }
+    // right click on something already selected keeps the whole selection (the card then covers all of it)
+    if (!s.selection[hit.kind].includes(hit.id)) s.select({ [hit.kind]: [hit.id] })
+    s.setPopup(true)
+  }
+
   const onTokenPointerDown = useCallback((_e: React.PointerEvent, token: VttToken): void => {
     tokenHit.current = token
   }, [])
@@ -830,6 +882,11 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
           }
           return
         }
+      }
+      // Esc first closes the card; a second Esc clears the selection
+      if (e.key === 'Escape' && s.popupOpen && !draftWall && !rulerPath.current) {
+        s.setPopup(false)
+        return
       }
       if (e.key === 'Escape') {
         setDraftWall(null)
@@ -992,11 +1049,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
       onAuxClick={(e) => e.button === 1 && e.preventDefault()}
       onDoubleClick={onDoubleClick}
-      onContextMenu={(e) => {
-        e.preventDefault()
-        if (draftWall) finishWall()
-        if (rulerPath.current) finishRuler()
-      }}
+      onContextMenu={onContextMenu}
       onDragOver={(e) => e.dataTransfer.types.includes(ENTITY_DRAG_TYPE) && e.preventDefault()}
       onDrop={onDrop}
       onTokenPointerDown={onTokenPointerDown}

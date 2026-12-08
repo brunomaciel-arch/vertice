@@ -196,9 +196,12 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
   - **Condições nos tokens**: o cartão do token lista as condições do perfil ativo; o ícone aparece no token nas
     duas janelas. "Nova condição" no cartão do token já cria no perfil. Renomear uma condição renomeia nos tokens
     da cena aberta; condições que não estão no perfil ativo aparecem tracejadas e um clique as tira.
-- **Cartão de configuração**: clicar em qualquer coisa no mapa (token, objeto, parede, porta, luz, área de efeito,
-  risco, área de névoa, ou vários itens de uma vez) abre um cartão ao lado dela, como no PresenceVTT. Ele segue a
-  câmera, troca de lado perto das bordas, some enquanto você arrasta e fecha com `Esc`, com o X ou clicando no vazio.
+- **Cartão de configuração**: o **botão direito** em qualquer coisa no mapa (token, objeto, parede, porta, luz, área
+  de efeito, risco ou, com a ferramenta Névoa, uma área de névoa) abre um cartão ao lado dela, como no PresenceVTT.
+  O clique esquerdo só seleciona e arrasta, sem abrir nada. Botão direito num item de uma seleção de vários abre o
+  cartão da seleção inteira. Ele segue a câmera e troca de lado perto das bordas. Arrastar o próprio item (ou a alça
+  de mira da área) esconde o cartão durante o arrasto e ele volta ao soltar. Fecha com `Esc`, com o X ou com um
+  clique em qualquer outro lugar fora dele (o item continua selecionado; um segundo `Esc` limpa a seleção). Enquanto você desenha paredes ou mede com a régua, o botão direito continua terminando o traço.
   O cartão do token tem nome, cor, oculto, remover, tamanho, ficha, iniciativa, vínculo, barras, condições,
   **alcances** do perfil (cada um liga/desliga uma emanação com o nome do alcance em volta do token; "Só você vê" /
   "Jogadores veem" troca a visibilidade de todos) e luz do token.
