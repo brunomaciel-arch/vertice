@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { Background, BackgroundVariant, ConnectionMode, Controls, MarkerType, MiniMap, ReactFlow, useReactFlow, useStore } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useShallow } from 'zustand/react/shallow'
@@ -37,7 +37,12 @@ function toDisplayEdge(e: FlowEdge): FlowEdge {
  */
 const zoomCompensation = (s: { transform: [number, number, number] }): number => Math.round(Math.min(3, Math.max(1, 1 / s.transform[2])) * 20) / 20
 
-export function FlowCanvas(): JSX.Element {
+/**
+ * `embedded`: the canvas inside the "Fluxo" panel of the virtual table. Its camera is its own (the Flow view keeps
+ * the saved one), there is no minimap, and pasting only adds images while the panel has the focus.
+ */
+export function FlowCanvas({ embedded = false }: { embedded?: boolean }): JSX.Element {
+  const boxRef = useRef<HTMLDivElement>(null)
   const rf = useReactFlow<FlowNode, FlowEdge>()
   const inv = useStore(zoomCompensation)
   const theme = useApp((s) => s.theme)
@@ -61,6 +66,7 @@ export function FlowCanvas(): JSX.Element {
   useEffect(() => {
     function onPaste(e: ClipboardEvent): void {
       if (isEditableTarget(e.target)) return
+      if (embedded && !boxRef.current?.contains(document.activeElement)) return
       const files = Array.from(e.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'))
       if (files.length === 0) return
       e.preventDefault()
@@ -68,10 +74,11 @@ export function FlowCanvas(): JSX.Element {
     }
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
-  }, [rf])
+  }, [rf, embedded])
 
   return (
     <div
+      ref={boxRef}
       className="h-full w-full"
       style={{ '--flow-inv': inv } as React.CSSProperties}
       onDragOver={(e) => {
@@ -94,7 +101,7 @@ export function FlowCanvas(): JSX.Element {
         onConnect={(c) => act().onConnect(c)}
         onNodeDragStart={() => act().beginInteraction()}
         onNodeDragStop={(_e, node) => act().reparentAfterDrag(node.id)}
-        onMoveEnd={(_e, vp) => act().setViewport(vp)}
+        onMoveEnd={(_e, vp) => !embedded && act().setViewport(vp)}
         onDoubleClick={(e) => {
           if ((e.target as HTMLElement).closest('.react-flow__pane') && !executionMode) act().addNode('scene', rf.screenToFlowPosition({ x: e.clientX - 150, y: e.clientY - 40 }))
         }}
@@ -108,8 +115,8 @@ export function FlowCanvas(): JSX.Element {
         multiSelectionKeyCode="Shift"
         minZoom={0.1}
         maxZoom={2}
-        defaultViewport={viewport ?? { x: 40, y: 40, zoom: 0.9 }}
-        fitView={!viewport}
+        defaultViewport={(!embedded && viewport) || { x: 40, y: 40, zoom: 0.9 }}
+        fitView={embedded || !viewport}
         fitViewOptions={{ padding: 0.3, maxZoom: 1 }}
         colorMode={theme}
         proOptions={{ hideAttribution: true }}
@@ -117,6 +124,7 @@ export function FlowCanvas(): JSX.Element {
       >
         <Background variant={BackgroundVariant.Dots} gap={24} size={1.5} />
         <Controls showInteractive={false} position="bottom-left" />
+        {!embedded && (
         <MiniMap
           pannable
           zoomable
@@ -138,6 +146,7 @@ export function FlowCanvas(): JSX.Element {
           maskColor="hsl(var(--background) / 0.7)"
           style={{ backgroundColor: 'hsl(var(--card))', width: 168, height: 112 }}
         />
+        )}
       </ReactFlow>
     </div>
   )

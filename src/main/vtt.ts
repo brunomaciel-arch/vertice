@@ -88,7 +88,21 @@ const soundFile = (worldId: string): string => path.join(vttDir(worldId), '_soun
 export async function readSoundboard(worldId: string): Promise<Soundboard> {
   const file = soundFile(worldId)
   if (!(await pathExists(file))) return { schemaVersion: 1, tracks: [] }
-  return normalizeSoundboard(await readJson(file).catch(() => ({})))
+  // a file that exists but cannot be read right now (antivirus, sync tool) must not look like an empty list:
+  // the next save would replace the saved tracks. Try again, then report it instead.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return normalizeSoundboard(await readJson(file))
+    } catch (e) {
+      if (e instanceof SyntaxError) {
+        // damaged file: keep a copy, start an empty list
+        await fs.copyFile(file, `${file}.danificado-${Date.now()}`).catch(() => undefined)
+        return { schemaVersion: 1, tracks: [] }
+      }
+      if (attempt >= 2) throw new UserError('Não foi possível ler a lista de sons deste mundo. Tente abrir a aba Sons de novo.')
+      await new Promise((r) => setTimeout(r, 200))
+    }
+  }
 }
 
 export function writeSoundboard(worldId: string, board: Soundboard): Promise<void> {

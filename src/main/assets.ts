@@ -9,7 +9,7 @@ import type {
   StorageReport,
   TrashOrphansResult
 } from '@shared/types'
-import { UserError, isInside, slugify, walkFiles, withRetry } from './fs-utils'
+import { UserError, isInside, slugify, toPosix, walkFiles, withRetry } from './fs-utils'
 import { worldDir } from './worlds'
 
 export const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.bmp', '.svg'])
@@ -171,6 +171,11 @@ export async function importAsset(worldId: string, srcAbs: string, subdir: strin
   } else if (!ALLOWED_ASSET_EXT.has(ext)) {
     throw new UserError(`Tipo de arquivo não suportado (${ext || 'sem extensão'}).`)
   }
+  // a file picked from this world's own Files is used where it is (no copy, no duplicate question)
+  const assetsRoot = path.join(worldDir(worldId), 'assets')
+  const realSrc = await fs.realpath(srcAbs).catch(() => srcAbs)
+  const realRoot = await fs.realpath(assetsRoot).catch(() => assetsRoot)
+  if (isInside(realRoot, realSrc) && realSrc !== realRoot) return { path: toPosix(path.relative(path.dirname(realRoot), realSrc)), reused: true }
   const base = slugify(path.basename(srcAbs, path.extname(srcAbs))) || 'arquivo'
   const destDir = path.join(worldDir(worldId), 'assets', subdir)
   if (subdir && !isInside(path.join(worldDir(worldId), 'assets'), destDir)) throw new UserError('Pasta de destino inválida.')

@@ -220,8 +220,19 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
   ordena, avança turnos e rodadas; o token da vez brilha nas duas janelas. As rolagens vão para o histórico.
 - **Sons**: músicas (uma por vez), ambientes e efeitos (se somam); volume por faixa e geral. Tocam neste computador.
   ▶ toca/pausa (mostra "carregando" até o som começar de fato) e continua do mesmo ponto; ■ para e volta ao início;
-  a barra mostra o tempo atual e a duração e permite pular para qualquer ponto.
+  a barra mostra o tempo atual e a duração e permite pular para qualquer ponto. A lista fica salva no mundo
+  (`vtt/_soundboard.json`) e vale para todas as cenas. Adicionar um áudio que já está na lista não cria outra
+  faixa; escolher um arquivo que já está em Arquivos usa esse mesmo arquivo, sem copiar. "Áudios que já estão em
+  Arquivos" mostra os áudios do mundo que não estão na lista (por exemplo, removidos antes) para trazê-los de volta.
 - **Fluxo de Campanha**: o nó Cena tem "Ligar ao VTT" / "Ativar no VTT"; ativar abre a cena e mostra aos jogadores.
+- **Painel do Fluxo** (botão **Fluxo** na barra ou `Shift` + `F`): o Fluxo de Campanha por cima da mesa, para
+  conduzir a sessão sem sair do mapa. É o mesmo fluxo da tela Fluxo de Campanha (as mudanças valem nas duas):
+  escolha o fluxo no topo do painel; clique numa cena para ver os detalhes, marcar Atual/Feita, ler as notas ou
+  "Ativar no VTT"; duplo clique no vazio cria uma cena. O painel se arrasta pela barra de título, muda de tamanho
+  pelo canto inferior direito, recolhe só à barra (˄) e volta no mesmo lugar e tamanho. ⌖ centraliza a cena
+  marcada como atual, ▶ liga o Modo execução e ↗ abre a tela completa do Fluxo. Com o painel em foco, as teclas
+  são do fluxo (`Delete`, `Ctrl+Z`/`Ctrl+Y`; `Esc` fecha os detalhes e depois devolve as teclas à mesa); a câmera
+  do painel é só dele e não muda o enquadramento salvo na tela do Fluxo.
 
 ### Atalhos da Mesa virtual
 
@@ -234,7 +245,7 @@ Mudou o nome ou a imagem de alguém? Muda em todo lugar. As regras completas est
   adiciona/tira da seleção · três cliques numa parede: seleciona todos os trechos ligados
 - Setas: movem a seleção uma célula · `Alt` ao soltar: sem encaixe na grade · `H`: oculta/mostra tokens, áreas e riscos
 - `Delete`: remove tudo o que está selecionado · `Ctrl+Z` / `Ctrl+Y`: desfazer / refazer · `Esc`: cancela
-- `C`: Configurações de Mesa · `]`: painel lateral direito · `[`: lista de cenas
+- `C`: Configurações de Mesa · `Shift` + `F`: painel do Fluxo · `]`: painel lateral direito · `[`: lista de cenas
 - `Espaço`: fixa a visão atual para os jogadores (e mostra a cena) · `Shift` + `Espaço`: liga/desliga "Seguir minha tela"
 - `Esc` dentro de um campo de texto (tamanho da célula, raio da luz…) sai do campo e devolve os atalhos; campos
   numéricos só aceitam números (e o sinal de menos quando o valor pode ser negativo)

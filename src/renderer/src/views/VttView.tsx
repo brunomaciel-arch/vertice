@@ -30,6 +30,7 @@ import {
   Swords,
   Theater,
   Undo2,
+  Workflow,
   type LucideIcon
 } from 'lucide-react'
 import type { EntityType } from '@shared/types'
@@ -42,6 +43,7 @@ import { ReferenceDrawer } from '@renderer/components/ReferenceDrawer'
 import { VirtualList } from '@renderer/components/VirtualList'
 import { ENTITY_DRAG_TYPE, isTypingTarget, requestFit, VttCanvas } from '@renderer/components/vtt/VttCanvas'
 import { TableSettingsPanel } from '@renderer/components/vtt/TableSettings'
+import { FlowPanel } from '@renderer/components/vtt/FlowPanel'
 import { addObjectToken, InitiativePanel, pickMap, ScenePanel, SoundPanel, ToolOptions } from '@renderer/components/vtt/panels'
 import { entitySearchText, matchesQuery } from '@renderer/lib/entity-meta'
 import { vttSceneActions } from '@renderer/lib/item-actions'
@@ -216,6 +218,7 @@ export function VttView(): JSX.Element {
   const listOpen = useVtt((s) => s.listOpen)
   const rightOpen = useVtt((s) => s.rightOpen)
   const tableOpen = useVtt((s) => s.tablePanel.open)
+  const flowOpen = useVtt((s) => s.flowOpen)
   const [tab, setTab] = useState<Tab>('scene')
   const [drawerId, setDrawerId] = useState<string | null>(null)
   const v = useVtt.getState
@@ -226,6 +229,13 @@ export function VttView(): JSX.Element {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || document.querySelector('[role=dialog]')) return
       if (isTypingTarget(e.target as HTMLElement | null)) return
       const s = useVtt.getState()
+      // Shift+F: the campaign flow over the table (also from inside it, to close it)
+      if (e.shiftKey && e.key.toLowerCase() === 'f' && s.scene) {
+        e.preventDefault()
+        s.setFlowOpen(!s.flowOpen)
+        return
+      }
+      if ((e.target as HTMLElement | null)?.closest?.('[data-flow-panel]')) return
       if (e.key === '[') s.setListOpen(!s.listOpen)
       else if (e.key === ']') s.setRightOpen(!s.rightOpen)
       else if (e.key.toLowerCase() === 'c' && s.scene) s.setTablePanel({ open: !s.tablePanel.open })
@@ -318,6 +328,11 @@ export function VttView(): JSX.Element {
           )}
           <span className="ml-auto" />
           {scene && (
+            <Button size="sm" variant={flowOpen ? 'secondary' : 'outline'} aria-pressed={flowOpen} data-flow-toggle title="Fluxo da campanha sobre a mesa (Shift+F)" onClick={() => v().setFlowOpen(!flowOpen)}>
+              <Workflow /> Fluxo
+            </Button>
+          )}
+          {scene && (
             <Button size="sm" variant={tableOpen ? 'secondary' : 'outline'} aria-pressed={tableOpen} title="Condições, alcances, dano, regras e contadores (C)" onClick={() => v().setTablePanel({ open: !tableOpen })}>
               <BookOpen /> Configurações de Mesa
             </Button>
@@ -357,6 +372,7 @@ export function VttView(): JSX.Element {
               <VttCanvas key={scene.id} worldId={worldId} scene={scene} onOpenEntity={setDrawerId} />
               {scene.mode !== 'theater' && <ToolOptions />}
               <TableSettingsPanel />
+              <FlowPanel />
             </>
           ) : loading || !indexLoaded ? (
             <div className="flex h-full items-center justify-center text-muted-foreground">

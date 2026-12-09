@@ -737,14 +737,84 @@ export function InitiativePanel({ scene }: { scene: VttScene }): JSX.Element {
 
 const KIND_LABEL: Record<SoundTrack['kind'], string> = { music: 'Música', ambience: 'Ambiente', effect: 'Efeito' }
 
+/** "assets/audio/chuva-forte-2.mp3" → "chuva forte 2". */
+const trackName = (p: string): string => p.split('/').pop()!.replace(/\.[^.]+$/, '').replace(/-[0-9a-f]{6}$/, '').replace(/[-_]+/g, ' ')
+
+/** Adds files of the world to the soundboard; ones already listed are not added twice. */
+function addTracks(paths: string[]): void {
+  v().updateSoundboard((b) => {
+    const have = new Set(b.tracks.map((t) => t.path))
+    const fresh = [...new Set(paths)].filter((p) => !have.has(p))
+    const repeated = paths.length - fresh.length
+    if (repeated > 0) toast.info(repeated === 1 ? 'Esse áudio já está na trilha sonora.' : `${repeated} áudios já estavam na trilha sonora.`)
+    if (fresh.length === 0) return b
+    return { ...b, tracks: [...b.tracks, ...fresh.map((p) => ({ id: uid(), name: trackName(p), path: p, kind: 'ambience' as const, loop: true, volume: 0.8 }))] }
+  })
+}
+
+/** Audio files already in the world's Files that are not on the soundboard (e.g. removed from the list earlier). */
+function FromFiles({ worldId, listed }: { worldId: string; listed: Set<string> }): JSX.Element {
+  const [open, setOpen] = useState(false)
+  const [files, setFiles] = useState<string[] | null>(null)
+  useEffect(() => {
+    if (!open) return
+    let alive = true
+    window.api.files
+      .list(worldId)
+      .then((l) => alive && setFiles(l.files.filter((f) => f.kind === 'audio').map((f) => f.path).sort((a, b) => a.localeCompare(b, 'pt-BR'))))
+      .catch(() => alive && setFiles([]))
+    return () => {
+      alive = false
+    }
+  }, [open, worldId])
+  const missing = (files ?? []).filter((p) => !listed.has(p))
+  return (
+    <div className="grid gap-1">
+      <Button variant="ghost" size="sm" className="h-7 justify-start px-2 text-xs" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <ChevronRight className={cn('transition-transform', open && 'rotate-90')} /> Áudios que já estão em Arquivos
+      </Button>
+      {open && (
+        <div data-audio-files className="grid gap-1 rounded-md border p-1.5">
+          {files === null ? (
+            <p className="flex items-center gap-1 text-xs text-muted-foreground"><Loader2 className="size-3 animate-spin" /> Procurando…</p>
+          ) : missing.length === 0 ? (
+            <p className="text-xs text-muted-foreground">Todos os áudios de Arquivos já estão na trilha.</p>
+          ) : (
+            <>
+              <ul className="grid max-h-48 gap-0.5 overflow-y-auto">
+                {missing.map((p) => (
+                  <li key={p} className="flex items-center gap-1 text-xs">
+                    <span className="min-w-0 flex-1 truncate" title={p}>{trackName(p)}</span>
+                    <button type="button" aria-label={`Adicionar ${trackName(p)} à trilha`} className="rounded p-1 text-muted-foreground hover:text-foreground" onClick={() => addTracks([p])}>
+                      <Plus className="size-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {missing.length > 1 && (
+                <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => addTracks(missing)}>
+                  <Plus /> Adicionar todos ({missing.length})
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function SoundPanel({ worldId }: { worldId: string }): JSX.Element {
   const board = useVtt((s) => s.soundboard)
   const loaded = useVtt((s) => s.soundLoaded)
   const states = useSound((s) => s.tracks)
   const master = useSound((s) => s.master)
+  // (re)load whenever the list is not loaded for the table's world, also when the world is set after this mounts
+  const storeWorld = useVtt((s) => s.worldId)
   useEffect(() => {
-    void v().loadSoundboard()
-  }, [])
+    if (!loaded && storeWorld) void v().loadSoundboard()
+  }, [loaded, storeWorld])
+  const listed = useMemo(() => new Set(board.tracks.map((t) => t.path)), [board.tracks])
   const update = (id: string, p: Partial<SoundTrack>): void => v().updateSoundboard((b) => ({ ...b, tracks: b.tracks.map((t) => (t.id === id ? { ...t, ...p } : t)) }))
 
   return (
@@ -767,11 +837,7 @@ export function SoundPanel({ worldId }: { worldId: string }): JSX.Element {
           onClick={async () => {
             try {
               const paths = await window.api.vtt.pickAudio(worldId)
-              if (paths.length === 0) return
-              v().updateSoundboard((b) => ({
-                ...b,
-                tracks: [...b.tracks, ...paths.map((p) => ({ id: uid(), name: p.split('/').pop()!.replace(/\.[^.]+$/, '').replace(/-[0-9a-f]{6}$/, '').replace(/[-_]+/g, ' '), path: p, kind: 'ambience' as const, loop: true, volume: 0.8 }))]
-              }))
+              if (paths.length > 0) addTracks(paths)
             } catch (e) {
               toast.error(e instanceof Error ? e.message : 'Não foi possível importar o áudio.')
             }
@@ -779,6 +845,7 @@ export function SoundPanel({ worldId }: { worldId: string }): JSX.Element {
         >
           <Music /> Adicionar áudios
         </Button>
+        {loaded && <FromFiles worldId={worldId} listed={listed} />}
         {loaded && board.tracks.length === 0 && <p className="text-xs text-muted-foreground">Os arquivos são copiados para Arquivos (assets/audio) e tocam neste computador.</p>}
         <ul className="grid gap-2">
           {board.tracks.map((t) => {

@@ -3,6 +3,24 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/); versões seguem
 [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.5.2] — 2026-12-08
+
+### Mesa virtual
+- **Painel do Fluxo** (botão **Fluxo** ou `Shift` + `F`): o Fluxo de Campanha flutuando por cima da mesa, para
+  conduzir a sessão sem sair do mapa. Mesmo fluxo da tela Fluxo de Campanha, com detalhes da cena, Modo execução,
+  "Ativar no VTT" e "ir para a cena atual". Arrasta pela barra, redimensiona pelo canto, recolhe e lembra onde
+  estava; as teclas dentro dele são do fluxo e a câmera dele não muda a da tela do Fluxo.
+
+### Corrigido
+- **Sons**: a lista de áudios podia aparecer vazia (e o próximo áudio adicionado substituía a lista salva, deixando os
+  arquivos em Arquivos e fazendo o aviso de nome repetido aparecer ao adicioná-los de novo). A lista agora sempre é
+  lida do mundo antes de ser salva, é recarregada quando o mundo é reaberto, e um arquivo que não pôde ser lido
+  (antivírus, sincronização) gera um aviso em vez de parecer uma lista vazia.
+- **Sons**: adicionar um áudio que já está na lista não cria outra faixa; escolher um arquivo que já está nos
+  Arquivos do mundo usa esse arquivo, sem cópia nem pergunta de duplicata.
+- **Sons**: "Áudios que já estão em Arquivos" lista os áudios do mundo que não estão na trilha, para trazê-los de
+  volta com um clique (útil para recuperar uma lista perdida).
+
 ## [1.5.1] — 2026-12-08
 
 ### Mesa virtual

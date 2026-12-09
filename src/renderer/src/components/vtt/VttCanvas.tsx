@@ -830,6 +830,8 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
       altDown.current = e.altKey
       if (e.type !== 'keydown' || document.querySelector('[role=dialog]')) return
       const el = e.target as HTMLElement | null
+      // keys typed in the flow panel belong to the flow
+      if (el?.closest?.('[data-flow-panel]')) return
       if (isTypingTarget(el)) {
         // Esc leaves the field so the shortcuts work again without clicking elsewhere
         if (e.key === 'Escape') {
@@ -940,7 +942,7 @@ export function VttCanvas({ worldId, scene, onOpenEntity }: { worldId: string; s
         return
       }
       const keys: Record<string, Parameters<typeof s.setTool>[0]> = { v: 'select', m: 'ruler', f: 'fog', w: 'wall', d: 'door', l: 'light', p: 'ping', a: 'aoe', t: 'trail', r: 'draw' }
-      const t = keys[e.key.toLowerCase()]
+      const t = e.shiftKey ? undefined : keys[e.key.toLowerCase()]
       if (t) {
         setDraftWall(null)
         s.setTool(t)

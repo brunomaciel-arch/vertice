@@ -84,6 +84,9 @@ interface VttState {
   listOpen: boolean
   rightOpen: boolean
   setListOpen: (open: boolean) => void
+  /** The campaign flow floating over the table (F). */
+  flowOpen: boolean
+  setFlowOpen: (open: boolean) => void
   setRightOpen: (open: boolean) => void
   /** "Configurações de Mesa" floating panel. */
   tablePanel: { open: boolean; tab: 'reference' | 'trackers'; filter: TableEntryKind | 'all' }
@@ -176,6 +179,11 @@ export const useVtt = create<VttState>()((set, get) => {
     soundLoaded: false,
     listOpen: readPref('vertice.vtt.listOpen', true),
     rightOpen: readPref('vertice.vtt.rightOpen', true),
+    flowOpen: readPref('vertice.vtt.flowOpen', false),
+    setFlowOpen: (open) => {
+      writePref('vertice.vtt.flowOpen', open)
+      set({ flowOpen: open })
+    },
     setListOpen: (open) => {
       writePref('vertice.vtt.listOpen', open)
       set({ listOpen: open })
@@ -188,12 +196,15 @@ export const useVtt = create<VttState>()((set, get) => {
     setTablePanel: (p) => set((s) => ({ tablePanel: { ...s.tablePanel, ...p } })),
 
     loadIndex: async (worldId) => {
-      set({ worldId, index: [], indexLoaded: false, activeSceneId: null, scene: null, past: [], future: [], selection: NO_SELECTION, soundLoaded: false, soundboard: { schemaVersion: 1, tracks: [] } })
+      // the soundboard belongs to the world: reopening the table of the same world keeps it (it was being wiped
+      // while the "Sons" tab was already open, and the next added track then overwrote the saved list)
+      const sameWorld = get().worldId === worldId
+      set({ worldId, index: [], indexLoaded: false, activeSceneId: null, scene: null, past: [], future: [], selection: NO_SELECTION, ...(sameWorld ? {} : { soundLoaded: false, soundboard: { schemaVersion: 1, tracks: [] } }) })
       const index = await guard(() => window.api.vtt.list(worldId))
       if (get().worldId === worldId) set({ index: index ?? [], indexLoaded: true })
       void window.api.vtt.isPlayersOpen().then((open) => get().worldId === worldId && set({ playersOpen: open }))
     },
-    reset: () => set({ worldId: null, index: [], indexLoaded: false, activeSceneId: null, scene: null, past: [], future: [], selection: NO_SELECTION, soundLoaded: false, blackout: false, live: null, liveScene: null }),
+    reset: () => set({ worldId: null, index: [], indexLoaded: false, activeSceneId: null, scene: null, past: [], future: [], selection: NO_SELECTION, soundLoaded: false, soundboard: { schemaVersion: 1, tracks: [] }, blackout: false, live: null, liveScene: null }),
 
     createScene: async (input) => {
       const worldId = get().worldId
@@ -311,6 +322,15 @@ export const useVtt = create<VttState>()((set, get) => {
     updateSoundboard: (fn) => {
       const worldId = get().worldId
       if (!worldId) return
+      // never save a list that was not read from disk first: it would replace the saved tracks
+      if (!get().soundLoaded) {
+        void get()
+          .loadSoundboard()
+          .then(() => {
+            if (get().worldId === worldId && get().soundLoaded) get().updateSoundboard(fn)
+          })
+        return
+      }
       set((s) => ({ soundboard: fn(s.soundboard) }))
       saveQueue.schedule(`sound:${worldId}`, async () => {
         if (get().worldId === worldId) await window.api.vtt.writeSoundboard(worldId, get().soundboard)
